@@ -10,6 +10,14 @@ import Drawer from "../_lib/drawer";
 // never have to hand-craft one — the strict pattern was the silent "Add category" failure.
 const slugify = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
+// Short mark for the row badge: alphanumerics only, capped, so long SKUs and order numbers
+// can never spill out of the fixed-width tile.
+const mark = (value: string | null | undefined, length = 3) =>
+  (value ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, length).toUpperCase() || "—";
+
+const initials = (value: string) =>
+  value.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "—";
+
 /* ── types ──────────────────────────────────────────────────────────── */
 
 type Product = { id: string; name: string; sku: string | null; product_type: string | null; unit: string; minimum_stock: string; status: string; version: number; category_id: string | null; cost_minor: number | null; selling_price_minor: number | null; currency: string | null; tax_inclusive: boolean };
@@ -53,6 +61,21 @@ function fmtDate(iso: string | null) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+function PanelHeading({ eyebrow, title, note, count }: { eyebrow: string; title: string; note?: string; count?: string }) {
+  return <div className="surface-card-heading">
+    <div>
+      <p className="eyebrow">{eyebrow}</p>
+      <h2>{title}</h2>
+      {note && <p>{note}</p>}
+    </div>
+    {count && <span className="inv-count">{count}</span>}
+  </div>;
+}
+
+function Empty({ title, note }: { title: string; note: string }) {
+  return <div className="inv-empty"><strong>{title}</strong><span>{note}</span></div>;
+}
+
 /* ── page ───────────────────────────────────────────────────────────── */
 
 export default function InventoryPage() {
@@ -72,16 +95,22 @@ export default function InventoryPage() {
   // suppliers
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [showSupplierForm, setShowSupplierForm] = useState(false);
+  const [supplierSearch, setSupplierSearch] = useState("");
+  const [supplierStatus, setSupplierStatus] = useState("all");
   const [sName, setSName] = useState(""); const [sContact, setSContact] = useState(""); const [sEmail, setSEmail] = useState(""); const [sPhone, setSPhone] = useState(""); const [sNotes, setSNotes] = useState("");
 
   // warehouses
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [showWarehouseForm, setShowWarehouseForm] = useState(false);
+  const [warehouseSearch, setWarehouseSearch] = useState("");
+  const [warehouseStatus, setWarehouseStatus] = useState("all");
   const [wName, setWName] = useState(""); const [wCode, setWCode] = useState(""); const [wBranch, setWBranch] = useState(""); const [wType, setWType] = useState("warehouse"); const [wContactName, setWContactName] = useState(""); const [wContactPhone, setWContactPhone] = useState("");
 
   // purchases
   const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
   const [showPOForm, setShowPOForm] = useState(false);
+  const [purchaseSearch, setPurchaseSearch] = useState("");
+  const [purchaseStatus, setPurchaseStatus] = useState("all");
   const [poSupplier, setPOSupplier] = useState(""); const [poWarehouse, setPOWarehouse] = useState(""); const [poNotes, setPONotes] = useState("");
   const [poLines, setPOLines] = useState<{ product_id: string; quantity_ordered: string; unit_cost_minor: string }[]>([{ product_id: "", quantity_ordered: "1", unit_cost_minor: "0" }]);
   const [poDetail, setPODetail] = useState<PurchaseOrderDetail | null>(null); const [showPODrawer, setShowPODrawer] = useState(false);
@@ -90,6 +119,7 @@ export default function InventoryPage() {
   // transfers
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [showTFForm, setShowTFForm] = useState(false);
+  const [transferSearch, setTransferSearch] = useState("");
   const [tfSource, setTFSource] = useState(""); const [tfDest, setTFDest] = useState(""); const [tfNotes, setTFNotes] = useState("");
   const [tfLines, setTFLines] = useState<{ product_id: string; quantity_sent: string }[]>([{ product_id: "", quantity_sent: "1" }]);
   const [tfDetail, setTFDetail] = useState<TransferDetail | null>(null); const [showTFDrawer, setShowTFDrawer] = useState(false);
@@ -97,7 +127,7 @@ export default function InventoryPage() {
   const [receiveLines, setReceiveLines] = useState<{ line_id: string; quantity_received: string; condition: string; notes: string }[]>([]);
   const [tfStatusFilter, setTFStatusFilter] = useState("all");
 
-  // existing state
+  // stock + products
   const [showProduct, setShowProduct] = useState(false);
   const [showAdjustment, setShowAdjustment] = useState(false);
   const [showCategory, setShowCategory] = useState(false);
@@ -106,6 +136,8 @@ export default function InventoryPage() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [warehouseFilter, setWarehouseFilter] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
+  const [productSearch, setProductSearch] = useState("");
+  const [productStatus, setProductStatus] = useState("all");
   const [name, setName] = useState("");
   const [type, setType] = useState("consumable");
   const [sku, setSku] = useState("");
@@ -199,6 +231,51 @@ export default function InventoryPage() {
   }, [categories]);
 
   const lowCount = stock.filter((item) => item.low_stock).length;
+
+  const visibleProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (productStatus !== "all" && p.status !== productStatus) return false;
+      if (!q) return true;
+      const category = p.category_id ? categoryMap.get(p.category_id) ?? "" : "";
+      return [p.name, p.sku ?? "", p.product_type ?? "", category].join(" ").toLowerCase().includes(q);
+    });
+  }, [products, productSearch, productStatus, categoryMap]);
+
+  const visibleSuppliers = useMemo(() => {
+    const q = supplierSearch.trim().toLowerCase();
+    return suppliers.filter((s) => {
+      if (supplierStatus !== "all" && s.status !== supplierStatus) return false;
+      if (!q) return true;
+      return [s.name, s.contact_name ?? "", s.email ?? "", s.phone ?? "", s.notes ?? ""].join(" ").toLowerCase().includes(q);
+    });
+  }, [suppliers, supplierSearch, supplierStatus]);
+
+  const visibleWarehouses = useMemo(() => {
+    const q = warehouseSearch.trim().toLowerCase();
+    return warehouses.filter((w) => {
+      if (warehouseStatus !== "all" && w.status !== warehouseStatus) return false;
+      if (!q) return true;
+      return [w.name, w.code, w.branch_name, w.warehouse_type, w.contact_name ?? "", w.contact_phone ?? ""].join(" ").toLowerCase().includes(q);
+    });
+  }, [warehouses, warehouseSearch, warehouseStatus]);
+
+  const visiblePurchases = useMemo(() => {
+    const q = purchaseSearch.trim().toLowerCase();
+    return purchases.filter((po) => {
+      if (purchaseStatus !== "all" && po.status !== purchaseStatus) return false;
+      if (!q) return true;
+      return [po.order_number, po.supplier_name, po.warehouse_name, po.status].join(" ").toLowerCase().includes(q);
+    });
+  }, [purchases, purchaseSearch, purchaseStatus]);
+
+  const visibleTransfers = useMemo(() => {
+    const q = transferSearch.trim().toLowerCase();
+    return transfers.filter((tf) => {
+      if (!q) return true;
+      return [tf.transfer_number, tf.source_warehouse_name, tf.destination_warehouse_name, tf.initiated_by_name, tf.driver_name ?? "", tf.status].join(" ").toLowerCase().includes(q);
+    });
+  }, [transfers, transferSearch]);
 
   /* ── product actions ───────────────────────────────────────────── */
 
@@ -397,6 +474,8 @@ export default function InventoryPage() {
   const activeSuppliers = useMemo(() => suppliers.filter((s) => s.status === "active"), [suppliers]);
   const activeProducts = useMemo(() => products.filter((p) => p.status === "active"), [products]);
 
+  const transferStage = (status: string) => status === "received" ? 3 : status === "handover_for_transit" ? 2 : status === "cancelled" ? 4 : 1;
+
   /* ── tab permission check ──────────────────────────────────────── */
   const canInventory = can("inventory.read") || can("inventory.manage");
   const canManage = can("inventory.manage");
@@ -410,6 +489,14 @@ export default function InventoryPage() {
     }
   };
 
+  const refresh = () => {
+    void load();
+    if (tab === "Suppliers") void loadSuppliers();
+    if (tab === "Warehouses") void loadWarehouses();
+    if (tab === "Purchases") void loadPurchases();
+    if (tab === "Transfers") void loadTransfers();
+  };
+
   /* ── render ────────────────────────────────────────────────────── */
 
   return <main className="workspace-page inventory-page">
@@ -417,400 +504,541 @@ export default function InventoryPage() {
       <div>
         <p className="eyebrow">OPERATIONS</p>
         <h1>Know what is <em>running low.</em></h1>
-        <p className="workspace-page-intro">Products, suppliers, purchases, warehouses, and transfers.</p>
+        <p className="workspace-page-intro">Products, stock, suppliers, purchases, warehouses, and transfers — the whole supply chain in one workspace.</p>
       </div>
       <div className="header-actions">
-        <button className="button button-secondary" onClick={() => { void load(); if (tab === "Suppliers") void loadSuppliers(); if (tab === "Warehouses") void loadWarehouses(); if (tab === "Purchases") void loadPurchases(); if (tab === "Transfers") void loadTransfers(); }} disabled={loading}>Refresh <span>&#x21bb;</span></button>
+        <button className="button button-secondary" onClick={refresh} disabled={loading}>Refresh <span>&#x21bb;</span></button>
       </div>
     </div>
 
     {error && <div className="workspace-alert" role="alert"><strong>{error}</strong><button className="ghost-button" onClick={() => void load()}>Try again <span>&rarr;</span></button></div>}
 
-    {/* Tab navigation */}
-    <div className="pipeline-tabs" role="tablist" style={{ marginBottom: 20 }}>
-      {TABS.filter(tabVisible).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>)}
+    <div className="inv-tabs" role="tablist">
+      {TABS.filter(tabVisible).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
     </div>
 
-    {/* ── STOCK TAB ─────────────────────────────────────────────── */}
-    {tab === "Stock" && <>
-      <div className="inventory-summary">
-        <div className="inventory-summary-dark"><span className="eyebrow">LOW STOCK</span><strong>{lowCount}</strong><small>branch records need attention</small></div>
-        <div><span className="eyebrow">PRODUCTS</span><strong>{products.length}</strong><small>active catalog items</small></div>
-        <div><span className="eyebrow">BRANCH STOCK</span><strong>{stock.length}</strong><small>tracked locations</small></div>
+    {/* ── STOCK ─────────────────────────────────────────────────── */}
+    {tab === "Stock" && <div className="inv-stack">
+      <div className="inv-stats">
+        <div className="inv-stat is-dark"><p className="eyebrow">LOW STOCK</p><strong>{lowCount}</strong><small>Branch records at or below their minimum</small></div>
+        <div className="inv-stat"><p className="eyebrow">PRODUCTS</p><strong>{products.length}</strong><small>Items in your catalog</small></div>
+        <div className="inv-stat"><p className="eyebrow">BRANCH STOCK</p><strong>{stock.length}</strong><small>Tracked stock records</small></div>
       </div>
 
-      {can("inventory.manage") && <div className="header-actions" style={{ marginBottom: 12, display: "flex", gap: 8 }}>
-        <button className="button button-secondary" onClick={() => setShowCategory((v) => !v)}>Categories</button>
-        <button className="button button-secondary" onClick={() => setShowAdjustment((v) => !v)}>Adjust stock</button>
+      {canManage && <div className="inv-toolbar">
+        <div className="inv-toolbar-end" style={{ marginLeft: 0 }}>
+          <button className="button button-secondary" onClick={() => setShowCategory((v) => !v)}>Categories</button>
+          <button className="button button-secondary" onClick={() => setShowAdjustment((v) => !v)}>Adjust stock</button>
+        </div>
       </div>}
 
-      {showCategory && <section className="surface-card inventory-form">
-        <div className="surface-card-heading"><div><p className="eyebrow">CATEGORIES</p><h2>Organize your inventory.</h2></div><span className="muted-mono">{categories.length} {categories.length === 1 ? "CATEGORY" : "CATEGORIES"}</span></div>
-        {categories.length > 0 && <div className="invoice-list" style={{ marginBottom: 20 }}>
-          {categories.map((c) => <article className="invoice-row" key={c.id}><div className="invoice-mark">{c.name.slice(0, 1).toUpperCase()}</div><div className="invoice-main"><h3>{c.name}</h3><p>{c.slug}</p></div><div className="invoice-actions"><button className="text-control danger-control" disabled={busy} onClick={() => void deleteCategory(c.id, c.name)}>Delete</button></div></article>)}
-        </div>}
-        <form onSubmit={createCategory} className="form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <label>Name<input required maxLength={100} value={categoryName} onChange={(e) => { setCategoryName(e.target.value); if (!categorySlugEdited) setCategorySlug(slugify(e.target.value)); }} placeholder="Instruments" /></label>
-          <label>Slug<input required value={categorySlug} onChange={(e) => { setCategorySlug(slugify(e.target.value)); setCategorySlugEdited(true); }} placeholder="instruments" pattern="^[a-z0-9][a-z0-9-]*$" /><span className="field-optional">lowercase · auto-filled</span></label>
-          <div className="form-actions" style={{ gridColumn: "1 / -1" }}><button className="button button-primary" type="submit" disabled={busy || !categoryName.trim() || !categorySlug}>{busy ? "Saving…" : "Add category"}</button></div>
-        </form>
-      </section>}
-
-      {showAdjustment && <form className="surface-card inventory-form" onSubmit={adjustStock}>
-        <div className="surface-card-heading"><div><p className="eyebrow">STOCK ADJUSTMENT</p><h2>Leave a clear trail.</h2></div></div>
-        <div className="form-grid">
-          <label>Product<select required value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">Choose product</option>{products.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Branch<select required value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">Choose branch</option>{branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Change quantity<input required type="number" step="0.001" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="+10 or -2" /></label>
-          <label>Reason<input required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="New delivery / damaged stock" /></label>
+      {showCategory && <form className="inv-form" onSubmit={createCategory}>
+        <div className="inv-form-head">
+          <div><p className="eyebrow">CATEGORIES</p><h3>Organize your inventory.</h3><p>Group products so stock and reports stay readable.</p></div>
+          <span className="inv-count">{categories.length} {categories.length === 1 ? "category" : "categories"}</span>
         </div>
-        <div className="form-actions"><button className="button button-primary" type="submit" disabled={busy || !productId || !branchId}>{busy ? "Saving…" : "Save adjustment"}</button></div>
-      </form>}
-
-      <section className="surface-card inventory-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">STOCK LEVELS</p><h2>What is on hand.</h2></div><span className="muted-mono">{loading ? "SYNCING" : `${filteredStock.length} RECORD${filteredStock.length === 1 ? "" : "S"}`}</span></div>
-        {stock.length > 0 && <div className="pipeline-toolbar" style={{ marginBottom: 12 }}>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <input type="search" placeholder="Search products, branches, warehouses…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 260, padding: "6px 12px", border: "1px solid var(--border-subtle, #e5e5e3)", borderRadius: 6, fontSize: "0.85rem", background: "var(--surface-1, #fff)" }} />
-            {branches.length > 1 && <select value={branchFilter} onChange={(e) => { setBranchFilter(e.target.value); setWarehouseFilter("all"); }} style={{ padding: "6px 10px", border: "1px solid var(--border-subtle, #e5e5e3)", borderRadius: 6, fontSize: "0.82rem", background: "var(--surface-1, #fff)" }}>
-              <option value="all">All branches</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>}
-            {activeWarehouses.length > 0 && <select value={warehouseFilter} onChange={(e) => setWarehouseFilter(e.target.value)} style={{ padding: "6px 10px", border: "1px solid var(--border-subtle, #e5e5e3)", borderRadius: 6, fontSize: "0.82rem", background: "var(--surface-1, #fff)" }}>
-              <option value="all">All warehouses</option>
-              {(branchFilter !== "all" ? activeWarehouses.filter((w) => w.branch_id === branchFilter) : activeWarehouses).map((w) => <option key={w.id} value={w.id}>{w.name} ({w.branch_name})</option>)}
-            </select>}
-            <div className="pipeline-tabs" role="tablist" style={{ fontSize: "0.78rem" }}>
-              <button role="tab" aria-selected={typeFilter === "all"} className={typeFilter === "all" ? "active" : ""} onClick={() => setTypeFilter("all")}>All</button>
-              {productTypes.map((t) => <button key={t} role="tab" aria-selected={typeFilter === t} className={typeFilter === t ? "active" : ""} onClick={() => setTypeFilter(t)}>{t}</button>)}
-            </div>
-            {categories.length > 0 && <div className="pipeline-tabs" role="tablist" style={{ fontSize: "0.78rem" }}>
-              <button role="tab" aria-selected={categoryFilter === "all"} className={categoryFilter === "all" ? "active" : ""} onClick={() => setCategoryFilter("all")}>All categories</button>
-              {categories.map((c) => <button key={c.id} role="tab" aria-selected={categoryFilter === c.id} className={categoryFilter === c.id ? "active" : ""} onClick={() => setCategoryFilter(c.id)}>{c.name}</button>)}
-            </div>}
-          </div>
-        </div>}
-        {loading && <div className="dashboard-empty" role="status"><strong>Loading stock</strong><span>Checking authorized branches…</span></div>}
-        {!loading && filteredStock.length === 0 && <div className="dashboard-empty"><strong>{search || branchFilter !== "all" || typeFilter !== "all" || categoryFilter !== "all" || warehouseFilter !== "all" ? "No matching stock records" : "No stock records yet"}</strong><span>Add a product, then record its first branch adjustment.</span></div>}
-        {!loading && filteredStock.length > 0 && <div className="inventory-list">
-          {filteredStock.map((item) => <article className={`inventory-row ${item.low_stock ? "is-low" : ""}`} key={item.id}>
-            <div className="inventory-mark">{item.low_stock ? "!" : "·"}</div>
-            <div>
-              <div className="inventory-title"><h3>{item.product_name}</h3>{item.low_stock && <span className="pipeline-status status-lost">LOW STOCK</span>}</div>
-              <p>{item.branch_name}{item.warehouse_name ? ` · ${item.warehouse_name}` : ""} &middot; {item.product_type ?? "uncategorized"}{item.category_id && categoryMap.has(item.category_id) ? ` · ${categoryMap.get(item.category_id)}` : ""}</p>
-              <small>{item.quantity} {item.unit} on hand &middot; minimum {item.minimum_stock} {item.unit}</small>
-            </div>
-            <span className="inventory-quantity">{item.quantity}<small>{item.unit}</small></span>
-          </article>)}
-        </div>}
-      </section>
-    </>}
-
-    {/* ── PRODUCTS TAB ──────────────────────────────────────────── */}
-    {tab === "Products" && <>
-      {can("inventory.manage") && <div className="header-actions" style={{ marginBottom: 12 }}>
-        <button className="button button-primary" onClick={() => setShowProduct((v) => !v)}>New product</button>
-      </div>}
-
-      {showProduct && <form className="surface-card inventory-form" onSubmit={createProduct}>
-        <div className="surface-card-heading"><div><p className="eyebrow">NEW ITEM</p><h2>Add something the clinic relies on.</h2></div></div>
-        <div className="form-grid">
-          <label>Name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Nitrile gloves" /></label>
-          <label>SKU <span className="field-optional">optional</span><input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="GLOVE-M" /></label>
-          <label>Type<select value={type} onChange={(e) => setType(e.target.value)}><option value="product">Product</option><option value="medicine">Medicine</option><option value="consumable">Consumable</option><option value="material">Material</option></select></label>
-          <label>Category <span className="field-optional">optional</span><select value={selectedCategoryId} onChange={(e) => setSelectedCategoryId(e.target.value)}><option value="">No category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label>Unit<select value={unit} onChange={(e) => setUnit(e.target.value)}>{UNIT_OPTIONS.map((u) => <option key={u} value={u}>{u}</option>)}<option value="custom">Custom…</option></select></label>
-          {unit === "custom" && <label>Custom unit<input required value={customUnit} onChange={(e) => setCustomUnit(e.target.value)} maxLength={40} placeholder="Enter unit name" /></label>}
-          <label>Minimum stock<input type="number" min="0" step="0.001" value={minimum} onChange={(e) => setMinimum(e.target.value)} /></label>
-          <label>Purchase price <span className="field-optional">optional</span><input type="number" min="0" step="0.01" value={costMinor} onChange={(e) => setCostMinor(e.target.value)} placeholder="0.00" /></label>
-          <label>Selling price <span className="field-optional">optional</span><input type="number" min="0" step="0.01" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} placeholder="0.00" /></label>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}><input type="checkbox" checked={taxInclusive} onChange={(e) => setTaxInclusive(e.target.checked)} style={{ width: "auto" }} /> Tax inclusive</label>
-        </div>
-        <div className="form-actions"><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Add product"}</button></div>
-      </form>}
-
-      {products.length > 0 && <section className="surface-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">PRODUCT CATALOG</p><h2>All registered items.</h2></div></div>
-        <div className="invoice-list">
-          {products.map((item) => <article className="invoice-row" key={item.id}>
-            <div className="invoice-mark">{(item.sku ?? item.name).slice(0, 3).toUpperCase()}</div>
-            <div className="invoice-main">
-              <h3>{item.name}</h3>
-              <p>
-                {item.product_type ?? "uncategorized"}
-                {item.category_id && categoryMap.has(item.category_id) ? ` · ${categoryMap.get(item.category_id)}` : ""}
-                {item.sku ? ` · SKU: ${item.sku}` : ""}
-                {" · "}min: {item.minimum_stock} {item.unit}
-                {item.selling_price_minor != null && ` · ${money(item.selling_price_minor, item.currency ?? "PKR")}`}
-                {item.cost_minor != null && ` · cost ${money(item.cost_minor, item.currency ?? "PKR")}`}
-                {item.tax_inclusive && " (incl. tax)"}
-              </p>
-            </div>
-            <div className="invoice-actions">
-              <StatusBadge status={item.status} />
-              {can("inventory.manage") && <button className="text-control" disabled={busy} onClick={() => void toggleProductStatus(item)}>{item.status === "active" ? "Archive" : "Reactivate"}</button>}
-            </div>
-          </article>)}
-        </div>
-      </section>}
-    </>}
-
-    {/* ── SUPPLIERS TAB ─────────────────────────────────────────── */}
-    {tab === "Suppliers" && <>
-      {(can("supplier.manage") || canManage) && <div className="header-actions" style={{ marginBottom: 12 }}>
-        <button className="button button-primary" onClick={() => setShowSupplierForm((v) => !v)}>New supplier</button>
-      </div>}
-
-      {showSupplierForm && <form className="surface-card inventory-form" onSubmit={createSupplier}>
-        <div className="surface-card-heading"><div><p className="eyebrow">NEW SUPPLIER</p><h2>Add a vendor.</h2></div></div>
-        <div className="form-grid">
-          <label>Company name<input required value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Pharma Distributors" /></label>
-          <label>Contact person <span className="field-optional">optional</span><input value={sContact} onChange={(e) => setSContact(e.target.value)} placeholder="Ali Khan" /></label>
-          <label>Email <span className="field-optional">optional</span><input type="email" value={sEmail} onChange={(e) => setSEmail(e.target.value)} placeholder="ali@pharma.com" /></label>
-          <label>Phone <span className="field-optional">optional</span><input value={sPhone} onChange={(e) => setSPhone(e.target.value)} placeholder="03001234567" /></label>
-          <label style={{ gridColumn: "1 / -1" }}>Notes <span className="field-optional">optional</span><input value={sNotes} onChange={(e) => setSNotes(e.target.value)} placeholder="Payment terms, delivery schedule, etc." /></label>
-        </div>
-        <div className="form-actions"><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Add supplier"}</button></div>
-      </form>}
-
-      <section className="surface-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">SUPPLIERS</p><h2>Your vendor directory.</h2></div><span className="muted-mono">{suppliers.length} SUPPLIER{suppliers.length === 1 ? "" : "S"}</span></div>
-        {suppliers.length === 0 && <div className="dashboard-empty"><strong>No suppliers yet</strong><span>Add your first vendor to start creating purchase orders.</span></div>}
-        {suppliers.length > 0 && <div className="invoice-list">
-          {suppliers.map((s) => <article className="invoice-row" key={s.id}>
-            <div className="invoice-mark">{s.name.slice(0, 2).toUpperCase()}</div>
-            <div className="invoice-main">
-              <h3>{s.name}</h3>
-              <p>{[s.contact_name, s.email, s.phone].filter(Boolean).join(" · ") || "No contact info"}</p>
-            </div>
-            <div className="invoice-actions">
-              <StatusBadge status={s.status} />
-              {(can("supplier.manage") || canManage) && <button className="text-control" disabled={busy} onClick={() => void toggleSupplierStatus(s)}>{s.status === "active" ? "Archive" : "Reactivate"}</button>}
-            </div>
-          </article>)}
-        </div>}
-      </section>
-    </>}
-
-    {/* ── PURCHASES TAB ─────────────────────────────────────────── */}
-    {tab === "Purchases" && <>
-      {(can("purchase.manage") || canManage) && <div className="header-actions" style={{ marginBottom: 12 }}>
-        <button className="button button-primary" onClick={() => setShowPOForm((v) => !v)}>New purchase order</button>
-      </div>}
-
-      {showPOForm && <form className="surface-card inventory-form" onSubmit={createPO}>
-        <div className="surface-card-heading"><div><p className="eyebrow">NEW PURCHASE ORDER</p><h2>Order from a supplier.</h2></div></div>
-        <div className="form-grid">
-          <label>Supplier<select required value={poSupplier} onChange={(e) => setPOSupplier(e.target.value)}><option value="">Choose supplier</option>{activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <label>Receiving warehouse<select required value={poWarehouse} onChange={(e) => setPOWarehouse(e.target.value)}><option value="">Choose warehouse</option>{activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}</select></label>
-          <label style={{ gridColumn: "1 / -1" }}>Notes <span className="field-optional">optional</span><input value={poNotes} onChange={(e) => setPONotes(e.target.value)} /></label>
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>LINE ITEMS</p>
-          {poLines.map((line, i) => <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "end", flexWrap: "wrap" }}>
-            <label style={{ flex: 2, minWidth: 160 }}>Product<select required value={line.product_id} onChange={(e) => { const next = [...poLines]; next[i] = { ...next[i], product_id: e.target.value }; setPOLines(next); }}><option value="">Choose product</option>{activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-            <label style={{ flex: 1, minWidth: 80 }}>Qty<input required type="number" min="0.001" step="0.001" value={line.quantity_ordered} onChange={(e) => { const next = [...poLines]; next[i] = { ...next[i], quantity_ordered: e.target.value }; setPOLines(next); }} /></label>
-            <label style={{ flex: 1, minWidth: 80 }}>Unit cost<input required type="number" min="0" step="0.01" value={line.unit_cost_minor} onChange={(e) => { const next = [...poLines]; next[i] = { ...next[i], unit_cost_minor: e.target.value }; setPOLines(next); }} /></label>
-            {poLines.length > 1 && <button type="button" className="text-control" onClick={() => setPOLines(poLines.filter((_, j) => j !== i))} style={{ marginBottom: 4 }}>&times;</button>}
-          </div>)}
-          <button type="button" className="button button-secondary" style={{ marginTop: 4 }} onClick={() => setPOLines([...poLines, { product_id: "", quantity_ordered: "1", unit_cost_minor: "0" }])}>Add line</button>
-        </div>
-        <div className="form-actions" style={{ marginTop: 12 }}><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Create purchase order"}</button></div>
-      </form>}
-
-      <section className="surface-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">PURCHASE ORDERS</p><h2>Incoming goods.</h2></div><span className="muted-mono">{purchases.length} ORDER{purchases.length === 1 ? "" : "S"}</span></div>
-        {purchases.length === 0 && <div className="dashboard-empty"><strong>No purchase orders yet</strong><span>Create your first order to start receiving goods.</span></div>}
-        {purchases.length > 0 && <div className="invoice-list">
-          {purchases.map((po) => <article className="invoice-row" key={po.id} style={{ cursor: "pointer" }} onClick={() => void openPODetail(po.id)}>
-            <div className="invoice-mark">{po.order_number}</div>
-            <div className="invoice-main">
-              <h3>{po.supplier_name}</h3>
-              <p>{po.warehouse_name} &middot; {po.line_count} item{po.line_count === 1 ? "" : "s"} &middot; {money(po.total_minor, po.currency)}</p>
-            </div>
-            <div className="invoice-actions">
-              <StatusBadge status={po.status} />
-              <span className="muted-mono">{fmtDate(po.created_at)}</span>
-            </div>
-          </article>)}
-        </div>}
-      </section>
-
-      {/* PO Drawer */}
-      <Drawer open={showPODrawer} onClose={() => setShowPODrawer(false)} title={poDetail?.order_number ?? "Purchase Order"} subtitle="PURCHASE ORDER" width={560}>
-        {poDetail && <>
-          <div style={{ display: "grid", gap: 8, fontSize: "0.88rem", marginBottom: 16 }}>
-            <div><strong>Supplier:</strong> {poDetail.supplier_name}</div>
-            <div><strong>Warehouse:</strong> {poDetail.warehouse_name}</div>
-            <div><strong>Status:</strong> <StatusBadge status={poDetail.status} /></div>
-            <div><strong>Total:</strong> {money(poDetail.total_minor, poDetail.currency)}</div>
-            {poDetail.notes && <div><strong>Notes:</strong> {poDetail.notes}</div>}
-          </div>
-
-          <table style={{ width: "100%", fontSize: "0.82rem", borderCollapse: "collapse" }}>
-            <thead><tr style={{ borderBottom: "2px solid var(--border-subtle, #e5e5e3)" }}>
-              <th style={{ textAlign: "left", padding: "6px 8px" }}>Product</th>
-              <th style={{ textAlign: "right", padding: "6px 8px" }}>Ordered</th>
-              <th style={{ textAlign: "right", padding: "6px 8px" }}>Received</th>
-              <th style={{ textAlign: "right", padding: "6px 8px" }}>Unit cost</th>
-            </tr></thead>
-            <tbody>
-              {poDetail.lines.map((l) => <tr key={l.id} style={{ borderBottom: "1px solid var(--border-subtle, #e5e5e3)" }}>
-                <td style={{ padding: "6px 8px" }}>{l.product_name}</td>
-                <td style={{ textAlign: "right", padding: "6px 8px" }}>{l.quantity_ordered}</td>
-                <td style={{ textAlign: "right", padding: "6px 8px" }}>{l.quantity_received}</td>
-                <td style={{ textAlign: "right", padding: "6px 8px" }}>{money(l.unit_cost_minor)}</td>
-              </tr>)}
-            </tbody>
-          </table>
-
-          {/* Receive form */}
-          {(poDetail.status === "ordered" || poDetail.status === "partially_received") && (can("purchase.manage") || canManage) && <div style={{ marginTop: 20 }}>
-            <p className="eyebrow" style={{ marginBottom: 8 }}>RECEIVE GOODS</p>
-            {poReceiveLines.map((rl, i) => {
-              const line = poDetail.lines.find((l) => l.id === rl.line_id);
-              return <div key={rl.line_id} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4, fontSize: "0.85rem" }}>
-                <span style={{ flex: 2 }}>{line?.product_name}</span>
-                <label style={{ flex: 1 }}>Qty received<input type="number" min="0" step="0.001" value={rl.quantity_received} onChange={(e) => { const next = [...poReceiveLines]; next[i] = { ...next[i], quantity_received: e.target.value }; setPOReceiveLines(next); }} /></label>
-              </div>;
-            })}
-            <button className="button button-primary" disabled={busy} onClick={() => void receivePO()} style={{ marginTop: 8 }}>{busy ? "Receiving…" : "Receive goods"}</button>
+        <div className="inv-form-body">
+          {categories.length > 0 && <div className="inv-list">
+            {categories.map((c) => <article className="inv-row" key={c.id}>
+              <div className="inv-mark">{mark(c.name, 2)}</div>
+              <div className="inv-main">
+                <div className="inv-title"><h3>{c.name}</h3></div>
+                <div className="inv-tags"><span className="inv-tag">{c.slug}</span></div>
+              </div>
+              <div className="inv-row-end">
+                <div className="inv-actions"><button type="button" className="text-control danger-control" disabled={busy} onClick={() => void deleteCategory(c.id, c.name)}>Delete</button></div>
+              </div>
+            </article>)}
           </div>}
-
-          {/* Actions */}
-          <div style={{ marginTop: 16, display: "flex", gap: 8 }}>
-            {poDetail.status === "draft" && (can("purchase.manage") || canManage) && <>
-              <button className="button button-primary" disabled={busy} onClick={() => void orderPO()}>Mark ordered</button>
-              <button className="button button-danger" disabled={busy} onClick={() => void cancelPO()}>Cancel</button>
-            </>}
-            {(poDetail.status === "ordered" || poDetail.status === "partially_received") && (can("purchase.manage") || canManage) && <button className="button button-danger" disabled={busy} onClick={() => void cancelPO()}>Cancel</button>}
+          <div className="form-grid">
+            <label>Name<input required maxLength={100} value={categoryName} onChange={(e) => { setCategoryName(e.target.value); if (!categorySlugEdited) setCategorySlug(slugify(e.target.value)); }} placeholder="Instruments" /></label>
+            <label>Slug<input required value={categorySlug} onChange={(e) => { setCategorySlug(slugify(e.target.value)); setCategorySlugEdited(true); }} placeholder="instruments" pattern="^[a-z0-9][a-z0-9-]*$" /><span className="field-optional">lowercase · auto-filled</span></label>
           </div>
-        </>}
-      </Drawer>
-    </>}
-
-    {/* ── WAREHOUSES TAB ────────────────────────────────────────── */}
-    {tab === "Warehouses" && <>
-      {(can("warehouse.manage") || canManage) && <div className="header-actions" style={{ marginBottom: 12 }}>
-        <button className="button button-primary" onClick={() => setShowWarehouseForm((v) => !v)}>New warehouse</button>
-      </div>}
-
-      {showWarehouseForm && <form className="surface-card inventory-form" onSubmit={createWarehouse}>
-        <div className="surface-card-heading"><div><p className="eyebrow">NEW WAREHOUSE</p><h2>Add a storage location.</h2></div></div>
-        <div className="form-grid">
-          <label>Name<input required value={wName} onChange={(e) => setWName(e.target.value)} placeholder="Main Store" /></label>
-          <label>Code<input required value={wCode} onChange={(e) => setWCode(e.target.value.toUpperCase())} placeholder="MAIN-01" pattern="^[A-Z0-9][A-Z0-9-]*$" /></label>
-          <label>Branch<select required value={wBranch} onChange={(e) => setWBranch(e.target.value)}><option value="">Choose branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-          <label>Type<select value={wType} onChange={(e) => setWType(e.target.value)}><option value="warehouse">Warehouse</option><option value="store">Store</option><option value="cold_storage">Cold Storage</option></select></label>
-          <label>Contact name <span className="field-optional">optional</span><input value={wContactName} onChange={(e) => setWContactName(e.target.value)} /></label>
-          <label>Contact phone <span className="field-optional">optional</span><input value={wContactPhone} onChange={(e) => setWContactPhone(e.target.value)} /></label>
         </div>
-        <div className="form-actions"><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Add warehouse"}</button></div>
+        <div className="inv-form-foot"><button className="button button-primary" type="submit" disabled={busy || !categoryName.trim() || !categorySlug}>{busy ? "Saving…" : "Add category"}</button></div>
       </form>}
 
-      <section className="surface-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">WAREHOUSES</p><h2>Storage locations.</h2></div><span className="muted-mono">{warehouses.length} LOCATION{warehouses.length === 1 ? "" : "S"}</span></div>
-        {warehouses.length === 0 && <div className="dashboard-empty"><strong>No warehouses yet</strong><span>Add your first storage location linked to a branch.</span></div>}
-        {warehouses.length > 0 && <div className="invoice-list">
-          {warehouses.map((w) => <article className="invoice-row" key={w.id}>
-            <div className="invoice-mark">{w.code.slice(0, 3)}</div>
-            <div className="invoice-main">
-              <h3>{w.name} <small style={{ fontWeight: 400, opacity: 0.7 }}>({w.code})</small></h3>
-              <p>{w.branch_name} &middot; {label(w.warehouse_type)}{w.contact_name ? ` · ${w.contact_name}` : ""}</p>
+      {showAdjustment && <form className="inv-form" onSubmit={adjustStock}>
+        <div className="inv-form-head"><div><p className="eyebrow">STOCK ADJUSTMENT</p><h3>Leave a clear trail.</h3><p>Every change is recorded with a reason and the staff member who made it.</p></div></div>
+        <div className="inv-form-body">
+          <div className="form-grid">
+            <label>Product<select required value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">Choose product</option>{products.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label>Branch<select required value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">Choose branch</option>{branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label>Change quantity<input required type="number" step="0.001" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="+10 or -2" /></label>
+            <label className="field-wide">Reason<input required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="New delivery / damaged stock" /></label>
+          </div>
+        </div>
+        <div className="inv-form-foot"><button className="button button-primary" type="submit" disabled={busy || !productId || !branchId}>{busy ? "Saving…" : "Save adjustment"}</button></div>
+      </form>}
+
+      <section className="inv-panel">
+        <PanelHeading eyebrow="STOCK LEVELS" title="What is on hand." note="Filter by branch, warehouse, type or category." count={loading ? "Syncing" : `${filteredStock.length} record${filteredStock.length === 1 ? "" : "s"}`} />
+        {stock.length > 0 && <div className="inv-toolbar">
+          <div className="inv-search"><input type="search" aria-label="Search stock" placeholder="Search products, branches, warehouses…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+          {branches.length > 1 && <select className="inv-select" aria-label="Filter by branch" value={branchFilter} onChange={(e) => { setBranchFilter(e.target.value); setWarehouseFilter("all"); }}>
+            <option value="all">All branches</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>}
+          {activeWarehouses.length > 0 && <select className="inv-select" aria-label="Filter by warehouse" value={warehouseFilter} onChange={(e) => setWarehouseFilter(e.target.value)}>
+            <option value="all">All warehouses</option>
+            {(branchFilter !== "all" ? activeWarehouses.filter((w) => w.branch_id === branchFilter) : activeWarehouses).map((w) => <option key={w.id} value={w.id}>{w.name} ({w.branch_name})</option>)}
+          </select>}
+          <div className="inv-chips" role="group" aria-label="Filter by type">
+            <button className="inv-chip" type="button" aria-pressed={typeFilter === "all"} onClick={() => setTypeFilter("all")}>All types</button>
+            {productTypes.map((t) => <button key={t} className="inv-chip" type="button" aria-pressed={typeFilter === t} onClick={() => setTypeFilter(t)}>{t}</button>)}
+          </div>
+          {categories.length > 0 && <div className="inv-chips" role="group" aria-label="Filter by category">
+            <button className="inv-chip" type="button" aria-pressed={categoryFilter === "all"} onClick={() => setCategoryFilter("all")}>All categories</button>
+            {categories.map((c) => <button key={c.id} className="inv-chip" type="button" aria-pressed={categoryFilter === c.id} onClick={() => setCategoryFilter(c.id)}>{c.name}</button>)}
+          </div>}
+        </div>}
+        {loading && <Empty title="Loading stock" note="Checking your authorized branches…" />}
+        {!loading && filteredStock.length === 0 && <Empty
+          title={search || branchFilter !== "all" || typeFilter !== "all" || categoryFilter !== "all" || warehouseFilter !== "all" ? "No matching stock records" : "No stock records yet"}
+          note={search || branchFilter !== "all" || typeFilter !== "all" || categoryFilter !== "all" || warehouseFilter !== "all" ? "Clear the filters or try a different search." : "Add a product, then record its first stock adjustment."} />}
+        {!loading && filteredStock.length > 0 && <div className="inv-list">
+          {filteredStock.map((item) => <article className={`inv-row${item.low_stock ? " is-low" : ""}`} key={item.id}>
+            <div className={`inv-mark${item.low_stock ? " is-low" : ""}`}>{mark(item.product_name, 2)}</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{item.product_name}</h3>{item.low_stock && <span className="pipeline-status status-lost">Low stock</span>}</div>
+              <div className="inv-tags">
+                <span className="inv-tag">{item.branch_name}</span>
+                {item.warehouse_name && <span className="inv-tag">{item.warehouse_name}</span>}
+                {item.product_type && <span className="inv-tag">{label(item.product_type)}</span>}
+                {item.category_id && categoryMap.has(item.category_id) && <span className="inv-tag">{categoryMap.get(item.category_id)}</span>}
+              </div>
+              <small className="inv-sub">Minimum {item.minimum_stock} {item.unit}</small>
             </div>
-            <div className="invoice-actions">
-              <StatusBadge status={w.status} />
-              {(can("warehouse.manage") || canManage) && <button className="text-control" disabled={busy} onClick={() => void toggleWarehouseStatus(w)}>{w.status === "active" ? "Archive" : "Reactivate"}</button>}
+            <div className="inv-row-end">
+              <div className="inv-figures"><div className="inv-figure"><b>{item.quantity}</b><small>{item.unit} on hand</small></div></div>
             </div>
           </article>)}
         </div>}
       </section>
-    </>}
+    </div>}
 
-    {/* ── TRANSFERS TAB ─────────────────────────────────────────── */}
-    {tab === "Transfers" && <>
-      <div className="header-actions" style={{ marginBottom: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        {(can("transfer.manage") || canManage) && <button className="button button-primary" onClick={() => setShowTFForm((v) => !v)}>New transfer</button>}
-        <div className="pipeline-tabs" role="tablist" style={{ fontSize: "0.78rem" }}>
-          {["all", "created", "handover_for_transit", "received", "cancelled"].map((s) => <button key={s} role="tab" aria-selected={tfStatusFilter === s} className={tfStatusFilter === s ? "active" : ""} onClick={() => setTFStatusFilter(s)}>{s === "all" ? "All" : label(s)}</button>)}
-        </div>
+    {/* ── PRODUCTS ──────────────────────────────────────────────── */}
+    {tab === "Products" && <div className="inv-stack">
+      <div className="inv-stats">
+        <div className="inv-stat is-dark"><p className="eyebrow">CATALOG</p><strong>{products.length}</strong><small>Products across every branch</small></div>
+        <div className="inv-stat"><p className="eyebrow">ACTIVE</p><strong>{products.filter((p) => p.status === "active").length}</strong><small>Available to dispense and bill</small></div>
+        <div className="inv-stat"><p className="eyebrow">ARCHIVED</p><strong>{products.filter((p) => p.status === "archived").length}</strong><small>Hidden from new entries</small></div>
       </div>
 
-      {showTFForm && <form className="surface-card inventory-form" onSubmit={createTransfer}>
-        <div className="surface-card-heading"><div><p className="eyebrow">NEW TRANSFER</p><h2>Move stock between warehouses.</h2></div></div>
-        <div className="form-grid">
-          <label>Source warehouse<select required value={tfSource} onChange={(e) => setTFSource(e.target.value)}><option value="">Choose source</option>{activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}</select></label>
-          <label>Destination warehouse<select required value={tfDest} onChange={(e) => setTFDest(e.target.value)}><option value="">Choose destination</option>{activeWarehouses.filter((w) => w.id !== tfSource).map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}</select></label>
-          <label style={{ gridColumn: "1 / -1" }}>Notes <span className="field-optional">optional</span><input value={tfNotes} onChange={(e) => setTFNotes(e.target.value)} /></label>
+      <div className="inv-toolbar">
+        <div className="inv-search"><input type="search" aria-label="Search products" placeholder="Search name, SKU, category…" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} /></div>
+        <div className="inv-chips" role="group" aria-label="Filter products by status">
+          {["all", "active", "archived"].map((s) => <button key={s} className="inv-chip" type="button" aria-pressed={productStatus === s} onClick={() => setProductStatus(s)}>{s === "all" ? "All" : label(s)}</button>)}
         </div>
-        <div style={{ marginTop: 12 }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>ITEMS TO TRANSFER</p>
-          {tfLines.map((line, i) => <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "end", flexWrap: "wrap" }}>
-            <label style={{ flex: 2, minWidth: 160 }}>Product<select required value={line.product_id} onChange={(e) => { const next = [...tfLines]; next[i] = { ...next[i], product_id: e.target.value }; setTFLines(next); }}><option value="">Choose product</option>{activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-            <label style={{ flex: 1, minWidth: 80 }}>Qty<input required type="number" min="0.001" step="0.001" value={line.quantity_sent} onChange={(e) => { const next = [...tfLines]; next[i] = { ...next[i], quantity_sent: e.target.value }; setTFLines(next); }} /></label>
-            {tfLines.length > 1 && <button type="button" className="text-control" onClick={() => setTFLines(tfLines.filter((_, j) => j !== i))} style={{ marginBottom: 4 }}>&times;</button>}
-          </div>)}
-          <button type="button" className="button button-secondary" style={{ marginTop: 4 }} onClick={() => setTFLines([...tfLines, { product_id: "", quantity_sent: "1" }])}>Add line</button>
+        {can("inventory.manage") && <div className="inv-toolbar-end"><button className="button button-primary" onClick={() => setShowProduct((v) => !v)}>{showProduct ? "Close" : "New product"}</button></div>}
+      </div>
+
+      {showProduct && <form className="inv-form" onSubmit={createProduct}>
+        <div className="inv-form-head"><div><p className="eyebrow">NEW ITEM</p><h3>Add something the clinic relies on.</h3><p>Minimum stock drives the low-stock alert on the Stock tab.</p></div></div>
+        <div className="inv-form-body">
+          <div className="form-grid">
+            <label>Name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Nitrile gloves" /></label>
+            <label>SKU <span className="field-optional">optional</span><input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="GLOVE-M" /></label>
+            <label>Type<select value={type} onChange={(e) => setType(e.target.value)}><option value="product">Product</option><option value="medicine">Medicine</option><option value="consumable">Consumable</option><option value="material">Material</option></select></label>
+            <label>Category <span className="field-optional">optional</span><select value={selectedCategoryId} onChange={(e) => setSelectedCategoryId(e.target.value)}><option value="">No category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label>Unit<select value={unit} onChange={(e) => setUnit(e.target.value)}>{UNIT_OPTIONS.map((u) => <option key={u} value={u}>{u}</option>)}<option value="custom">Custom…</option></select></label>
+            {unit === "custom" && <label>Custom unit<input required value={customUnit} onChange={(e) => setCustomUnit(e.target.value)} maxLength={40} placeholder="Enter unit name" /></label>}
+            <label>Minimum stock<input type="number" min="0" step="0.001" value={minimum} onChange={(e) => setMinimum(e.target.value)} /></label>
+            <label>Purchase price <span className="field-optional">optional</span><input type="number" min="0" step="0.01" value={costMinor} onChange={(e) => setCostMinor(e.target.value)} placeholder="0.00" /></label>
+            <label>Selling price <span className="field-optional">optional</span><input type="number" min="0" step="0.01" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} placeholder="0.00" /></label>
+            <label className="form-check"><input type="checkbox" checked={taxInclusive} onChange={(e) => setTaxInclusive(e.target.checked)} /> Tax inclusive</label>
+          </div>
         </div>
-        <div className="form-actions" style={{ marginTop: 12 }}><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create transfer"}</button></div>
+        <div className="inv-form-foot"><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Add product"}</button></div>
       </form>}
 
-      <section className="surface-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">TRANSFERS</p><h2>Inter-warehouse movements.</h2></div><span className="muted-mono">{transfers.length} TRANSFER{transfers.length === 1 ? "" : "S"}</span></div>
-        {transfers.length === 0 && <div className="dashboard-empty"><strong>No transfers yet</strong><span>Create a transfer to move stock between warehouses.</span></div>}
-        {transfers.length > 0 && <div className="invoice-list">
-          {transfers.map((tf) => <article className="invoice-row" key={tf.id} style={{ cursor: "pointer" }} onClick={() => void openTFDetail(tf.id)}>
-            <div className="invoice-mark">{tf.transfer_number}</div>
-            <div className="invoice-main">
-              <h3>{tf.source_warehouse_name} &rarr; {tf.destination_warehouse_name}</h3>
-              <p>{tf.initiated_by_name} &middot; {tf.line_count} item{tf.line_count === 1 ? "" : "s"}{tf.driver_name ? ` · Driver: ${tf.driver_name}` : ""}</p>
+      <section className="inv-panel">
+        <PanelHeading eyebrow="PRODUCT CATALOG" title="All registered items." note="Archive an item to keep its history but hide it from new stock and bills." count={`${visibleProducts.length} item${visibleProducts.length === 1 ? "" : "s"}`} />
+        {products.length === 0 && <Empty title="No products yet" note="Add your first product to start tracking stock, purchases and transfers." />}
+        {products.length > 0 && visibleProducts.length === 0 && <Empty title="No matching products" note="Clear the search or status filter to see the full catalog." />}
+        {visibleProducts.length > 0 && <div className="inv-list">
+          {visibleProducts.map((item) => <article className="inv-row" key={item.id}>
+            <div className="inv-mark">{mark(item.sku ?? item.name, 3)}</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{item.name}</h3></div>
+              <div className="inv-tags">
+                <span className="inv-tag">{label(item.product_type ?? "uncategorized")}</span>
+                {item.category_id && categoryMap.has(item.category_id) && <span className="inv-tag">{categoryMap.get(item.category_id)}</span>}
+                {item.sku && <span className="inv-tag">{item.sku}</span>}
+                <span className="inv-tag">min {item.minimum_stock} {item.unit}</span>
+                {item.tax_inclusive && <span className="inv-tag">tax incl.</span>}
+              </div>
             </div>
-            <div className="invoice-actions">
-              <StatusBadge status={tf.status} />
-              <span className="muted-mono">{fmtDate(tf.created_at)}</span>
+            <div className="inv-row-end">
+              <div className="inv-figures">
+                {item.selling_price_minor != null && <div className="inv-figure"><b>{money(item.selling_price_minor, item.currency ?? "PKR")}</b><small>selling</small></div>}
+                {item.cost_minor != null && <div className="inv-figure"><b>{money(item.cost_minor, item.currency ?? "PKR")}</b><small>cost</small></div>}
+              </div>
+              <div className="inv-actions">
+                <StatusBadge status={item.status} />
+                {can("inventory.manage") && <button className="text-control" disabled={busy} onClick={() => void toggleProductStatus(item)}>{item.status === "active" ? "Archive" : "Reactivate"}</button>}
+              </div>
+            </div>
+          </article>)}
+        </div>}
+      </section>
+    </div>}
+
+    {/* ── SUPPLIERS ─────────────────────────────────────────────── */}
+    {tab === "Suppliers" && <div className="inv-stack">
+      <div className="inv-stats">
+        <div className="inv-stat is-dark"><p className="eyebrow">SUPPLIERS</p><strong>{suppliers.length}</strong><small>Vendors in your directory</small></div>
+        <div className="inv-stat"><p className="eyebrow">ACTIVE</p><strong>{suppliers.filter((s) => s.status === "active").length}</strong><small>Available for purchase orders</small></div>
+        <div className="inv-stat"><p className="eyebrow">WITH CONTACT</p><strong>{suppliers.filter((s) => s.email || s.phone).length}</strong><small>Reachable by email or phone</small></div>
+      </div>
+
+      <div className="inv-toolbar">
+        <div className="inv-search"><input type="search" aria-label="Search suppliers" placeholder="Search vendor, contact, email…" value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} /></div>
+        <div className="inv-chips" role="group" aria-label="Filter suppliers by status">
+          {["all", "active", "archived"].map((s) => <button key={s} className="inv-chip" type="button" aria-pressed={supplierStatus === s} onClick={() => setSupplierStatus(s)}>{s === "all" ? "All" : label(s)}</button>)}
+        </div>
+        {(can("supplier.manage") || canManage) && <div className="inv-toolbar-end"><button className="button button-primary" onClick={() => setShowSupplierForm((v) => !v)}>{showSupplierForm ? "Close" : "New supplier"}</button></div>}
+      </div>
+
+      {showSupplierForm && <form className="inv-form" onSubmit={createSupplier}>
+        <div className="inv-form-head"><div><p className="eyebrow">NEW SUPPLIER</p><h3>Add a vendor.</h3><p>Suppliers appear in the purchase order form once active.</p></div></div>
+        <div className="inv-form-body">
+          <div className="form-grid">
+            <label>Company name<input required value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Pharma Distributors" /></label>
+            <label>Contact person <span className="field-optional">optional</span><input value={sContact} onChange={(e) => setSContact(e.target.value)} placeholder="Ali Khan" /></label>
+            <label>Email <span className="field-optional">optional</span><input type="email" value={sEmail} onChange={(e) => setSEmail(e.target.value)} placeholder="ali@pharma.com" /></label>
+            <label>Phone <span className="field-optional">optional</span><input value={sPhone} onChange={(e) => setSPhone(e.target.value)} placeholder="03001234567" /></label>
+            <label className="field-wide">Notes <span className="field-optional">optional</span><input value={sNotes} onChange={(e) => setSNotes(e.target.value)} placeholder="Payment terms, delivery schedule, etc." /></label>
+          </div>
+        </div>
+        <div className="inv-form-foot"><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Add supplier"}</button></div>
+      </form>}
+
+      <section className="inv-panel">
+        <PanelHeading eyebrow="SUPPLIERS" title="Your vendor directory." note="Archive a vendor to stop new purchase orders without losing history." count={`${visibleSuppliers.length} supplier${visibleSuppliers.length === 1 ? "" : "s"}`} />
+        {suppliers.length === 0 && <Empty title="No suppliers yet" note="Add your first vendor to start creating purchase orders." />}
+        {suppliers.length > 0 && visibleSuppliers.length === 0 && <Empty title="No matching suppliers" note="Clear the search or status filter to see every vendor." />}
+        {visibleSuppliers.length > 0 && <div className="inv-list">
+          {visibleSuppliers.map((s) => <article className="inv-row" key={s.id}>
+            <div className="inv-mark">{initials(s.name)}</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{s.name}</h3></div>
+              <div className="inv-tags">
+                {[s.contact_name, s.email, s.phone].filter(Boolean).map((value, i) => <span className="inv-tag" key={i}>{value}</span>)}
+                {![s.contact_name, s.email, s.phone].some(Boolean) && <span className="inv-tag">No contact info</span>}
+                {s.notes && <span className="inv-tag">{s.notes}</span>}
+              </div>
+              <small className="inv-sub">Added {fmtDate(s.created_at)}</small>
+            </div>
+            <div className="inv-row-end">
+              <div className="inv-actions">
+                <StatusBadge status={s.status} />
+                {(can("supplier.manage") || canManage) && <button className="text-control" disabled={busy} onClick={() => void toggleSupplierStatus(s)}>{s.status === "active" ? "Archive" : "Reactivate"}</button>}
+              </div>
+            </div>
+          </article>)}
+        </div>}
+      </section>
+    </div>}
+
+    {/* ── PURCHASES ─────────────────────────────────────────────── */}
+    {tab === "Purchases" && <div className="inv-stack">
+      <div className="inv-stats">
+        <div className="inv-stat is-dark"><p className="eyebrow">OPEN ORDERS</p><strong>{purchases.filter((p) => p.status === "draft" || p.status === "ordered" || p.status === "partially_received").length}</strong><small>Draft, ordered or partly received</small></div>
+        <div className="inv-stat"><p className="eyebrow">RECEIVED</p><strong>{purchases.filter((p) => p.status === "received").length}</strong><small>Goods already booked into stock</small></div>
+        <div className="inv-stat"><p className="eyebrow">ORDER VALUE</p><strong>{money(purchases.reduce((sum, p) => sum + p.total_minor, 0), purchases[0]?.currency ?? "PKR")}</strong><small>Across every listed order</small></div>
+      </div>
+
+      <div className="inv-toolbar">
+        <div className="inv-search"><input type="search" aria-label="Search purchase orders" placeholder="Search order, supplier, warehouse…" value={purchaseSearch} onChange={(e) => setPurchaseSearch(e.target.value)} /></div>
+        <select className="inv-select" aria-label="Filter purchase orders by status" value={purchaseStatus} onChange={(e) => setPurchaseStatus(e.target.value)}>
+          <option value="all">All statuses</option>
+          {["draft", "ordered", "partially_received", "received", "cancelled"].map((s) => <option key={s} value={s}>{label(s)}</option>)}
+        </select>
+        {(can("purchase.manage") || canManage) && <div className="inv-toolbar-end"><button className="button button-primary" onClick={() => setShowPOForm((v) => !v)}>{showPOForm ? "Close" : "New purchase order"}</button></div>}
+      </div>
+
+      {showPOForm && <form className="inv-form" onSubmit={createPO}>
+        <div className="inv-form-head"><div><p className="eyebrow">NEW PURCHASE ORDER</p><h3>Order from a supplier.</h3><p>Receiving an order adds the quantities to the warehouse stock.</p></div></div>
+        <div className="inv-form-body">
+          {activeSuppliers.length === 0 && <Empty title="No active supplier" note="Add a supplier on the Suppliers tab before creating a purchase order." />}
+          {activeWarehouses.length === 0 && <Empty title="No active warehouse" note="Add a warehouse on the Warehouses tab to receive goods." />}
+          <div className="form-grid">
+            <label>Supplier<select required value={poSupplier} onChange={(e) => setPOSupplier(e.target.value)}><option value="">Choose supplier</option>{activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+            <label>Receiving warehouse<select required value={poWarehouse} onChange={(e) => setPOWarehouse(e.target.value)}><option value="">Choose warehouse</option>{activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}</select></label>
+            <label className="field-wide">Notes <span className="field-optional">optional</span><input value={poNotes} onChange={(e) => setPONotes(e.target.value)} placeholder="Delivery instructions" /></label>
+          </div>
+          <div className="inv-form-section">
+            <div className="inv-form-section-head"><p className="eyebrow">LINE ITEMS</p><span>Unit cost is entered in your currency, not cents.</span></div>
+            <div className="inv-lines">
+              {poLines.map((line, i) => <div key={i} className="inv-line">
+                <label>Product<select required value={line.product_id} onChange={(e) => { const next = [...poLines]; next[i] = { ...next[i], product_id: e.target.value }; setPOLines(next); }}><option value="">Choose product</option>{activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+                <label>Quantity<input required type="number" min="0.001" step="0.001" value={line.quantity_ordered} onChange={(e) => { const next = [...poLines]; next[i] = { ...next[i], quantity_ordered: e.target.value }; setPOLines(next); }} /></label>
+                <label>Unit cost<input required type="number" min="0" step="0.01" value={line.unit_cost_minor} onChange={(e) => { const next = [...poLines]; next[i] = { ...next[i], unit_cost_minor: e.target.value }; setPOLines(next); }} /></label>
+                <button type="button" className="inv-line-remove" aria-label={`Remove line ${i + 1}`} disabled={poLines.length === 1} onClick={() => setPOLines(poLines.filter((_, j) => j !== i))}>&times;</button>
+              </div>)}
+            </div>
+            <div><button type="button" className="button button-secondary" onClick={() => setPOLines([...poLines, { product_id: "", quantity_ordered: "1", unit_cost_minor: "0" }])}>Add line</button></div>
+          </div>
+        </div>
+        <div className="inv-form-foot"><button className="button button-primary" type="submit" disabled={busy || !poSupplier || !poWarehouse || !poLines.some((l) => l.product_id)}>{busy ? "Saving…" : "Create purchase order"}</button></div>
+      </form>}
+
+      <section className="inv-panel">
+        <PanelHeading eyebrow="PURCHASE ORDERS" title="Incoming goods." note="Open an order to mark it ordered, receive goods or cancel it." count={`${visiblePurchases.length} order${visiblePurchases.length === 1 ? "" : "s"}`} />
+        {purchases.length === 0 && <Empty title="No purchase orders yet" note="Create your first order to start receiving goods into stock." />}
+        {purchases.length > 0 && visiblePurchases.length === 0 && <Empty title="No matching orders" note="Clear the search or status filter to see every purchase order." />}
+        {visiblePurchases.length > 0 && <div className="inv-list">
+          {visiblePurchases.map((po) => <article
+            className="inv-row is-clickable"
+            key={po.id}
+            role="button"
+            tabIndex={0}
+            onClick={() => void openPODetail(po.id)}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void openPODetail(po.id); } }}
+          >
+            <div className="inv-mark">{initials(po.supplier_name)}</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{po.supplier_name}</h3><span className="inv-code">{po.order_number}</span></div>
+              <div className="inv-tags">
+                <span className="inv-tag">{po.warehouse_name}</span>
+                <span className="inv-tag">{po.line_count} item{po.line_count === 1 ? "" : "s"}</span>
+                <span className="inv-tag">{fmtDate(po.created_at)}</span>
+              </div>
+            </div>
+            <div className="inv-row-end">
+              <div className="inv-figures"><div className="inv-figure"><b>{money(po.total_minor, po.currency)}</b><small>order value</small></div></div>
+              <div className="inv-actions"><StatusBadge status={po.status} /><span className="text-control" aria-hidden="true">View &rarr;</span></div>
             </div>
           </article>)}
         </div>}
       </section>
 
-      {/* Transfer Detail Drawer */}
-      <Drawer open={showTFDrawer} onClose={() => setShowTFDrawer(false)} title={tfDetail?.transfer_number ?? "Transfer"} subtitle="INVENTORY TRANSFER" width={640}>
-        {tfDetail && <div className="transfer-detail-print">
-          {/* Status timeline */}
-          <div style={{ display: "grid", gap: 8, fontSize: "0.88rem", marginBottom: 16 }}>
-            <div><strong>Status:</strong> <StatusBadge status={tfDetail.status} /></div>
-            <div><strong>From:</strong> {tfDetail.source_warehouse_name} ({tfDetail.source_warehouse_code}) &mdash; {tfDetail.source_branch_name}</div>
-            <div><strong>To:</strong> {tfDetail.dest_warehouse_name} ({tfDetail.dest_warehouse_code}) &mdash; {tfDetail.dest_branch_name}</div>
-            <div><strong>Initiated by:</strong> {tfDetail.initiated_by_name} on {fmtDate(tfDetail.created_at)}</div>
-            {tfDetail.notes && <div><strong>Notes:</strong> {tfDetail.notes}</div>}
-            {tfDetail.handed_over_by_name && <div><strong>Dispatched by:</strong> {tfDetail.handed_over_by_name} on {fmtDate(tfDetail.handed_over_at)} &middot; Driver: {tfDetail.driver_name}{tfDetail.driver_phone ? ` (${tfDetail.driver_phone})` : ""}</div>}
-            {tfDetail.received_by_name && <div><strong>Received by:</strong> {tfDetail.received_by_name} on {fmtDate(tfDetail.received_at)}</div>}
-            {tfDetail.cancelled_by_name && <div><strong>Cancelled by:</strong> {tfDetail.cancelled_by_name} on {fmtDate(tfDetail.cancelled_at)} &mdash; {tfDetail.cancel_reason}</div>}
+      <Drawer open={showPODrawer} onClose={() => setShowPODrawer(false)} title={poDetail?.order_number ?? "Purchase Order"} subtitle="PURCHASE ORDER" width={620}
+        footer={poDetail && <div className="inv-actions" style={{ justifyContent: "flex-end", width: "100%" }}>
+          {poDetail.status === "draft" && (can("purchase.manage") || canManage) && <><button className="button button-primary" disabled={busy} onClick={() => void orderPO()}>Mark ordered</button><button className="button button-danger" disabled={busy} onClick={() => void cancelPO()}>Cancel order</button></>}
+          {(poDetail.status === "ordered" || poDetail.status === "partially_received") && (can("purchase.manage") || canManage) && <button className="button button-danger" disabled={busy} onClick={() => void cancelPO()}>Cancel order</button>}
+        </div>}>
+        {poDetail && <div className="inv-detail">
+          <div className="inv-detail-head">
+            <StatusBadge status={poDetail.status} />
+            <span className="inv-count">{poDetail.lines.length} line{poDetail.lines.length === 1 ? "" : "s"}</span>
+          </div>
+          <div className="inv-facts">
+            <div className="inv-fact"><span>Supplier</span><strong>{poDetail.supplier_name}</strong></div>
+            <div className="inv-fact"><span>Receiving warehouse</span><strong>{poDetail.warehouse_name}</strong></div>
+            <div className="inv-fact"><span>Order value</span><strong>{money(poDetail.total_minor, poDetail.currency)}</strong></div>
+            <div className="inv-fact"><span>Created</span><strong>{fmtDate(poDetail.created_at)}</strong></div>
+            {poDetail.ordered_by_name && <div className="inv-fact"><span>Ordered by</span><strong>{poDetail.ordered_by_name}</strong></div>}
+            {poDetail.ordered_at && <div className="inv-fact"><span>Ordered at</span><strong>{fmtDate(poDetail.ordered_at)}</strong></div>}
+            {poDetail.received_at && <div className="inv-fact is-wide"><span>Received at</span><strong>{fmtDate(poDetail.received_at)}</strong></div>}
+            {poDetail.notes && <div className="inv-fact is-wide"><span>Notes</span><strong>{poDetail.notes}</strong></div>}
           </div>
 
-          {/* Lines table */}
-          <table style={{ width: "100%", fontSize: "0.82rem", borderCollapse: "collapse" }}>
-            <thead><tr style={{ borderBottom: "2px solid var(--border-subtle, #e5e5e3)" }}>
-              <th style={{ textAlign: "left", padding: "6px 8px" }}>Product</th>
-              <th style={{ textAlign: "left", padding: "6px 8px" }}>SKU</th>
-              <th style={{ textAlign: "right", padding: "6px 8px" }}>Sent</th>
-              <th style={{ textAlign: "right", padding: "6px 8px" }}>Received</th>
-              <th style={{ textAlign: "left", padding: "6px 8px" }}>Condition</th>
-              <th style={{ textAlign: "left", padding: "6px 8px" }}>Checked by</th>
-            </tr></thead>
-            <tbody>
-              {tfDetail.lines.map((l) => <tr key={l.id} style={{ borderBottom: "1px solid var(--border-subtle, #e5e5e3)" }}>
-                <td style={{ padding: "6px 8px" }}>{l.product_name}</td>
-                <td style={{ padding: "6px 8px" }}>{l.sku ?? "—"}</td>
-                <td style={{ textAlign: "right", padding: "6px 8px" }}>{l.quantity_sent} {l.unit}</td>
-                <td style={{ textAlign: "right", padding: "6px 8px" }}>{l.quantity_received ?? "—"}</td>
-                <td style={{ padding: "6px 8px" }}>{l.condition ? label(l.condition) : "—"}</td>
-                <td style={{ padding: "6px 8px" }}>{l.checked_by_name ? `${l.checked_by_name} (${fmtDate(l.checked_at)})` : "—"}</td>
-              </tr>)}
-            </tbody>
-          </table>
+          <div className="inv-tablewrap">
+            <table className="inv-table">
+              <thead><tr><th>Product</th><th className="num">Ordered</th><th className="num">Received</th><th className="num">Unit cost</th></tr></thead>
+              <tbody>
+                {poDetail.lines.map((l) => <tr key={l.id}>
+                  <td>{l.product_name}</td>
+                  <td className="num">{l.quantity_ordered}</td>
+                  <td className="num">{l.quantity_received}</td>
+                  <td className="num">{money(l.unit_cost_minor, poDetail.currency)}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>
 
-          {/* Print signature section */}
+          {(poDetail.status === "ordered" || poDetail.status === "partially_received") && (can("purchase.manage") || canManage) && <div className="inv-form-section">
+            <div className="inv-form-section-head"><p className="eyebrow">RECEIVE GOODS</p><span>Defaults to the outstanding quantity.</span></div>
+            <div className="inv-receive">
+              {poReceiveLines.map((rl, i) => {
+                const line = poDetail.lines.find((l) => l.id === rl.line_id);
+                return <div className="inv-receive-row" key={rl.line_id}>
+                  <span className="inv-check-name">{line?.product_name ?? "Line"}<small>{line ? `${line.quantity_ordered} ordered · ${line.quantity_received} received` : ""}</small></span>
+                  <label>Qty received<input type="number" min="0" step="0.001" value={rl.quantity_received} onChange={(e) => { const next = [...poReceiveLines]; next[i] = { ...next[i], quantity_received: e.target.value }; setPOReceiveLines(next); }} /></label>
+                </div>;
+              })}
+            </div>
+            <div><button className="button button-primary" disabled={busy} onClick={() => void receivePO()}>{busy ? "Receiving…" : "Receive goods"}</button></div>
+          </div>}
+        </div>}
+      </Drawer>
+    </div>}
+
+    {/* ── WAREHOUSES ────────────────────────────────────────────── */}
+    {tab === "Warehouses" && <div className="inv-stack">
+      <div className="inv-stats">
+        <div className="inv-stat is-dark"><p className="eyebrow">LOCATIONS</p><strong>{warehouses.length}</strong><small>Warehouses and stores</small></div>
+        <div className="inv-stat"><p className="eyebrow">ACTIVE</p><strong>{warehouses.filter((w) => w.status === "active").length}</strong><small>Accepting stock movements</small></div>
+        <div className="inv-stat"><p className="eyebrow">BRANCHES COVERED</p><strong>{new Set(warehouses.map((w) => w.branch_id)).size}</strong><small>Branches with a storage location</small></div>
+      </div>
+
+      <div className="inv-toolbar">
+        <div className="inv-search"><input type="search" aria-label="Search warehouses" placeholder="Search name, code, branch…" value={warehouseSearch} onChange={(e) => setWarehouseSearch(e.target.value)} /></div>
+        <div className="inv-chips" role="group" aria-label="Filter warehouses by status">
+          {["all", "active", "archived"].map((s) => <button key={s} className="inv-chip" type="button" aria-pressed={warehouseStatus === s} onClick={() => setWarehouseStatus(s)}>{s === "all" ? "All" : label(s)}</button>)}
+        </div>
+        {(can("warehouse.manage") || canManage) && <div className="inv-toolbar-end"><button className="button button-primary" onClick={() => setShowWarehouseForm((v) => !v)}>{showWarehouseForm ? "Close" : "New warehouse"}</button></div>}
+      </div>
+
+      {showWarehouseForm && <form className="inv-form" onSubmit={createWarehouse}>
+        <div className="inv-form-head"><div><p className="eyebrow">NEW WAREHOUSE</p><h3>Add a storage location.</h3><p>Every warehouse belongs to one branch and has a short, unique code.</p></div></div>
+        <div className="inv-form-body">
+          <div className="form-grid">
+            <label>Name<input required value={wName} onChange={(e) => setWName(e.target.value)} placeholder="Main Store" /></label>
+            <label>Code<input required value={wCode} onChange={(e) => setWCode(e.target.value.toUpperCase())} placeholder="MAIN-01" pattern="^[A-Z0-9][A-Z0-9-]*$" /></label>
+            <label>Branch<select required value={wBranch} onChange={(e) => setWBranch(e.target.value)}><option value="">Choose branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+            <label>Type<select value={wType} onChange={(e) => setWType(e.target.value)}><option value="warehouse">Warehouse</option><option value="store">Store</option><option value="cold_storage">Cold Storage</option></select></label>
+            <label>Contact name <span className="field-optional">optional</span><input value={wContactName} onChange={(e) => setWContactName(e.target.value)} /></label>
+            <label>Contact phone <span className="field-optional">optional</span><input value={wContactPhone} onChange={(e) => setWContactPhone(e.target.value)} /></label>
+          </div>
+        </div>
+        <div className="inv-form-foot"><button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Add warehouse"}</button></div>
+      </form>}
+
+      <section className="inv-panel">
+        <PanelHeading eyebrow="WAREHOUSES" title="Storage locations." note="Transfers move stock between these locations." count={`${visibleWarehouses.length} location${visibleWarehouses.length === 1 ? "" : "s"}`} />
+        {warehouses.length === 0 && <Empty title="No warehouses yet" note="Add your first storage location linked to a branch." />}
+        {warehouses.length > 0 && visibleWarehouses.length === 0 && <Empty title="No matching locations" note="Clear the search or status filter to see every warehouse." />}
+        {visibleWarehouses.length > 0 && <div className="inv-list">
+          {visibleWarehouses.map((w) => <article className="inv-row" key={w.id}>
+            <div className="inv-mark">{mark(w.code, 3)}</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{w.name}<span className="inv-code"> · {w.code}</span></h3></div>
+              <div className="inv-tags">
+                <span className="inv-tag">{w.branch_name}</span>
+                <span className="inv-tag">{label(w.warehouse_type)}</span>
+                {w.contact_name && <span className="inv-tag">{w.contact_name}</span>}
+                {w.contact_phone && <span className="inv-tag">{w.contact_phone}</span>}
+              </div>
+            </div>
+            <div className="inv-row-end">
+              <div className="inv-actions">
+                <StatusBadge status={w.status} />
+                {(can("warehouse.manage") || canManage) && <button className="text-control" disabled={busy} onClick={() => void toggleWarehouseStatus(w)}>{w.status === "active" ? "Archive" : "Reactivate"}</button>}
+              </div>
+            </div>
+          </article>)}
+        </div>}
+      </section>
+    </div>}
+
+    {/* ── TRANSFERS ─────────────────────────────────────────────── */}
+    {tab === "Transfers" && <div className="inv-stack">
+      <div className="inv-stats">
+        <div className="inv-stat is-dark"><p className="eyebrow">IN TRANSIT</p><strong>{transfers.filter((t) => t.status === "handover_for_transit").length}</strong><small>Dispatched, waiting to be received</small></div>
+        <div className="inv-stat"><p className="eyebrow">AWAITING DISPATCH</p><strong>{transfers.filter((t) => t.status === "created").length}</strong><small>Created but not handed to a driver</small></div>
+        <div className="inv-stat"><p className="eyebrow">RECEIVED</p><strong>{transfers.filter((t) => t.status === "received").length}</strong><small>Completed movements</small></div>
+      </div>
+
+      <div className="inv-toolbar">
+        <div className="inv-search"><input type="search" aria-label="Search transfers" placeholder="Search number, warehouse, driver…" value={transferSearch} onChange={(e) => setTransferSearch(e.target.value)} /></div>
+        <div className="inv-chips" role="group" aria-label="Filter transfers by status">
+          {["all", "created", "handover_for_transit", "received", "cancelled"].map((s) => <button key={s} className="inv-chip" type="button" aria-pressed={tfStatusFilter === s} onClick={() => setTFStatusFilter(s)}>{s === "all" ? "All" : label(s)}</button>)}
+        </div>
+        {(can("transfer.manage") || canManage) && <div className="inv-toolbar-end"><button className="button button-primary" onClick={() => setShowTFForm((v) => !v)}>{showTFForm ? "Close" : "New transfer"}</button></div>}
+      </div>
+
+      {showTFForm && <form className="inv-form" onSubmit={createTransfer}>
+        <div className="inv-form-head"><div><p className="eyebrow">NEW TRANSFER</p><h3>Move stock between warehouses.</h3><p>Source stock is deducted on dispatch and added again when the destination confirms receipt.</p></div></div>
+        <div className="inv-form-body">
+          {activeWarehouses.length < 2 && <Empty title="Two active warehouses needed" note="Add a second active warehouse on the Warehouses tab before creating a transfer." />}
+          <div className="form-grid">
+            <label>Source warehouse<select required value={tfSource} onChange={(e) => setTFSource(e.target.value)}><option value="">Choose source</option>{activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}</select></label>
+            <label>Destination warehouse<select required value={tfDest} onChange={(e) => setTFDest(e.target.value)}><option value="">Choose destination</option>{activeWarehouses.filter((w) => w.id !== tfSource).map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}</select></label>
+            <label className="field-wide">Notes <span className="field-optional">optional</span><input value={tfNotes} onChange={(e) => setTFNotes(e.target.value)} placeholder="Vehicle, urgency, handling notes" /></label>
+          </div>
+          <div className="inv-form-section">
+            <div className="inv-form-section-head"><p className="eyebrow">ITEMS TO TRANSFER</p><span>Quantities are deducted from the source warehouse.</span></div>
+            <div className="inv-lines">
+              {tfLines.map((line, i) => <div key={i} className="inv-line inv-line-2">
+                <label>Product<select required value={line.product_id} onChange={(e) => { const next = [...tfLines]; next[i] = { ...next[i], product_id: e.target.value }; setTFLines(next); }}><option value="">Choose product</option>{activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+                <label>Quantity<input required type="number" min="0.001" step="0.001" value={line.quantity_sent} onChange={(e) => { const next = [...tfLines]; next[i] = { ...next[i], quantity_sent: e.target.value }; setTFLines(next); }} /></label>
+                <button type="button" className="inv-line-remove" aria-label={`Remove line ${i + 1}`} disabled={tfLines.length === 1} onClick={() => setTFLines(tfLines.filter((_, j) => j !== i))}>&times;</button>
+              </div>)}
+            </div>
+            <div><button type="button" className="button button-secondary" onClick={() => setTFLines([...tfLines, { product_id: "", quantity_sent: "1" }])}>Add line</button></div>
+          </div>
+        </div>
+        <div className="inv-form-foot"><button className="button button-primary" type="submit" disabled={busy || !tfSource || !tfDest || !tfLines.some((l) => l.product_id)}>{busy ? "Creating…" : "Create transfer"}</button></div>
+      </form>}
+
+      <section className="inv-panel">
+        <PanelHeading eyebrow="TRANSFERS" title="Inter-warehouse movements." note="Open a transfer to dispatch it, check the goods in, or print the handover form." count={`${visibleTransfers.length} transfer${visibleTransfers.length === 1 ? "" : "s"}`} />
+        {transfers.length === 0 && <Empty title="No transfers yet" note="Create a transfer to move stock between warehouses." />}
+        {transfers.length > 0 && visibleTransfers.length === 0 && <Empty title="No matching transfers" note="Clear the search or status filter to see every transfer." />}
+        {visibleTransfers.length > 0 && <div className="inv-list">
+          {visibleTransfers.map((tf) => <article
+            className="inv-row is-clickable"
+            key={tf.id}
+            role="button"
+            tabIndex={0}
+            onClick={() => void openTFDetail(tf.id)}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void openTFDetail(tf.id); } }}
+          >
+            <div className="inv-mark is-neutral">TF</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{tf.source_warehouse_name} &rarr; {tf.destination_warehouse_name}</h3><span className="inv-code">{tf.transfer_number}</span></div>
+              <div className="inv-tags">
+                <span className="inv-tag">{tf.line_count} item{tf.line_count === 1 ? "" : "s"}</span>
+                <span className="inv-tag">{tf.initiated_by_name}</span>
+                {tf.driver_name && <span className="inv-tag">Driver: {tf.driver_name}</span>}
+                <span className="inv-tag">{fmtDate(tf.created_at)}</span>
+              </div>
+            </div>
+            <div className="inv-row-end">
+              <div className="inv-actions"><StatusBadge status={tf.status} /><span className="text-control" aria-hidden="true">View &rarr;</span></div>
+            </div>
+          </article>)}
+        </div>}
+      </section>
+
+      <Drawer open={showTFDrawer} onClose={() => setShowTFDrawer(false)} title={tfDetail?.transfer_number ?? "Transfer"} subtitle="INVENTORY TRANSFER" width={680}
+        footer={tfDetail && <div className="inv-actions" style={{ justifyContent: "flex-end", width: "100%" }}>
+          <button className="button button-secondary" onClick={printTransfer}>Print form</button>
+          {tfDetail.status !== "received" && tfDetail.status !== "cancelled" && (can("transfer.manage") || canManage) && <button className="button button-danger" disabled={busy} onClick={() => void cancelTransfer()}>Cancel transfer</button>}
+        </div>}>
+        {tfDetail && <div className="inv-detail transfer-detail-print">
+          <div className="inv-detail-head">
+            <StatusBadge status={tfDetail.status} />
+            <span className="inv-count">{tfDetail.lines.length} line{tfDetail.lines.length === 1 ? "" : "s"}</span>
+          </div>
+
+          <ol className="inv-track">
+            <li className={transferStage(tfDetail.status) > 1 ? "is-done" : "is-current"}><b>Created</b><small>{fmtDate(tfDetail.created_at)}</small></li>
+            <li className={transferStage(tfDetail.status) > 2 ? "is-done" : transferStage(tfDetail.status) === 2 ? "is-current" : ""}><b>Dispatched</b><small>{tfDetail.handed_over_at ? fmtDate(tfDetail.handed_over_at) : "Not yet"}</small></li>
+            <li className={tfDetail.status === "received" ? "is-done" : ""}><b>Received</b><small>{tfDetail.received_at ? fmtDate(tfDetail.received_at) : "Not yet"}</small></li>
+            <li className={tfDetail.status === "cancelled" ? "is-current" : ""}><b>Cancelled</b><small>{tfDetail.cancelled_at ? fmtDate(tfDetail.cancelled_at) : "—"}</small></li>
+          </ol>
+
+          <div className="inv-facts">
+            <div className="inv-fact"><span>From</span><strong>{tfDetail.source_warehouse_name} ({tfDetail.source_warehouse_code})<br />{tfDetail.source_branch_name}</strong></div>
+            <div className="inv-fact"><span>To</span><strong>{tfDetail.dest_warehouse_name} ({tfDetail.dest_warehouse_code})<br />{tfDetail.dest_branch_name}</strong></div>
+            <div className="inv-fact"><span>Initiated by</span><strong>{tfDetail.initiated_by_name}</strong></div>
+            <div className="inv-fact"><span>Driver</span><strong>{tfDetail.driver_name ?? "—"}{tfDetail.driver_phone ? ` · ${tfDetail.driver_phone}` : ""}</strong></div>
+            {tfDetail.handed_over_by_name && <div className="inv-fact"><span>Dispatched by</span><strong>{tfDetail.handed_over_by_name}</strong></div>}
+            {tfDetail.received_by_name && <div className="inv-fact"><span>Received by</span><strong>{tfDetail.received_by_name}</strong></div>}
+            {tfDetail.cancelled_by_name && <div className="inv-fact is-wide"><span>Cancellation</span><strong>{tfDetail.cancelled_by_name} · {tfDetail.cancel_reason ?? "No reason recorded"}</strong></div>}
+            {tfDetail.notes && <div className="inv-fact is-wide"><span>Notes</span><strong>{tfDetail.notes}</strong></div>}
+          </div>
+
+          <div className="inv-tablewrap">
+            <table className="inv-table">
+              <thead><tr><th>Product</th><th>SKU</th><th className="num">Sent</th><th className="num">Received</th><th>Condition</th><th>Checked by</th></tr></thead>
+              <tbody>
+                {tfDetail.lines.map((l) => <tr key={l.id}>
+                  <td>{l.product_name}</td>
+                  <td className="code">{l.sku ?? "—"}</td>
+                  <td className="num">{l.quantity_sent} {l.unit}</td>
+                  <td className="num">{l.quantity_received ?? "—"}</td>
+                  <td>{l.condition ? label(l.condition) : "—"}</td>
+                  <td>{l.checked_by_name ? `${l.checked_by_name} · ${fmtDate(l.checked_at)}` : "—"}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>
+
           <div className="print-only" style={{ marginTop: 32 }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, marginTop: 24 }}>
               <div><div style={{ borderBottom: "1px solid #000", height: 32 }} /><small>Prepared by (sign)</small></div>
@@ -821,40 +1049,33 @@ export default function InventoryPage() {
             <p style={{ marginTop: 16, fontSize: "0.75rem", opacity: 0.6 }}>Printed by {session?.user?.display_name ?? "—"} on {new Date().toLocaleString()}</p>
           </div>
 
-          {/* CREATED: Handover form */}
-          {tfDetail.status === "created" && (can("transfer.manage") || canManage) && <div className="no-print" style={{ marginTop: 20 }}>
-            <p className="eyebrow" style={{ marginBottom: 8 }}>HANDOVER TO DRIVER</p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
-              <label style={{ flex: 1, minWidth: 140 }}>Driver name<input required value={handoverName} onChange={(e) => setHandoverName(e.target.value)} placeholder="Rider name" /></label>
-              <label style={{ flex: 1, minWidth: 140 }}>Driver phone <span className="field-optional">optional</span><input value={handoverPhone} onChange={(e) => setHandoverPhone(e.target.value)} /></label>
+          {tfDetail.status === "created" && (can("transfer.manage") || canManage) && <div className="no-print inv-form-section">
+            <div className="inv-form-section-head"><p className="eyebrow">HANDOVER TO DRIVER</p><span>Dispatch deducts the quantities from the source warehouse.</span></div>
+            <div className="inv-inline-form">
+              <label>Driver name<input required value={handoverName} onChange={(e) => setHandoverName(e.target.value)} placeholder="Rider name" /></label>
+              <label>Driver phone <span className="field-optional">optional</span><input value={handoverPhone} onChange={(e) => setHandoverPhone(e.target.value)} /></label>
               <button className="button button-primary" disabled={busy || !handoverName} onClick={() => void handoverTransfer()}>{busy ? "Dispatching…" : "Dispatch"}</button>
             </div>
           </div>}
 
-          {/* HANDOVER_FOR_TRANSIT: Receiving checklist */}
-          {tfDetail.status === "handover_for_transit" && (can("transfer.manage") || canManage) && <div className="no-print" style={{ marginTop: 20 }}>
-            <p className="eyebrow" style={{ marginBottom: 8 }}>RECEIVING CHECKLIST</p>
-            {receiveLines.map((rl, i) => {
-              const line = tfDetail.lines.find((l) => l.id === rl.line_id);
-              return <div key={rl.line_id} style={{ display: "flex", gap: 8, alignItems: "end", marginBottom: 8, flexWrap: "wrap", fontSize: "0.85rem", padding: 8, background: "var(--surface-1, #fafaf8)", borderRadius: 6 }}>
-                <span style={{ flex: 2, minWidth: 120, fontWeight: 500 }}>{line?.product_name} <small style={{ fontWeight: 400 }}>({line?.quantity_sent} {line?.unit} sent)</small></span>
-                <label style={{ flex: 1, minWidth: 80 }}>Qty received<input type="number" min="0" step="0.001" value={rl.quantity_received} onChange={(e) => { const next = [...receiveLines]; next[i] = { ...next[i], quantity_received: e.target.value }; setReceiveLines(next); }} /></label>
-                <label style={{ flex: 1, minWidth: 90 }}>Condition<select value={rl.condition} onChange={(e) => { const next = [...receiveLines]; next[i] = { ...next[i], condition: e.target.value }; setReceiveLines(next); }}><option value="good">Good</option><option value="damaged">Damaged</option><option value="short">Short</option></select></label>
-                <label style={{ flex: 1, minWidth: 100 }}>Notes<input value={rl.notes} onChange={(e) => { const next = [...receiveLines]; next[i] = { ...next[i], notes: e.target.value }; setReceiveLines(next); }} placeholder="Optional" /></label>
-              </div>;
-            })}
-            <button className="button button-primary" disabled={busy} onClick={() => void receiveTransfer()} style={{ marginTop: 8 }}>{busy ? "Receiving…" : "Confirm received"}</button>
+          {tfDetail.status === "handover_for_transit" && (can("transfer.manage") || canManage) && <div className="no-print inv-form-section">
+            <div className="inv-form-section-head"><p className="eyebrow">RECEIVING CHECKLIST</p><span>Record what actually arrived, line by line.</span></div>
+            <div className="inv-lines">
+              {receiveLines.map((rl, i) => {
+                const line = tfDetail.lines.find((l) => l.id === rl.line_id);
+                return <div className="inv-check" key={rl.line_id}>
+                  <span className="inv-check-name">{line?.product_name ?? "Line"}<small>{line ? `${line.quantity_sent} ${line.unit} sent` : ""}</small></span>
+                  <label>Qty received<input type="number" min="0" step="0.001" value={rl.quantity_received} onChange={(e) => { const next = [...receiveLines]; next[i] = { ...next[i], quantity_received: e.target.value }; setReceiveLines(next); }} /></label>
+                  <label>Condition<select value={rl.condition} onChange={(e) => { const next = [...receiveLines]; next[i] = { ...next[i], condition: e.target.value }; setReceiveLines(next); }}><option value="good">Good</option><option value="damaged">Damaged</option><option value="short">Short</option></select></label>
+                  <label>Notes<input value={rl.notes} onChange={(e) => { const next = [...receiveLines]; next[i] = { ...next[i], notes: e.target.value }; setReceiveLines(next); }} placeholder="Optional" /></label>
+                </div>;
+              })}
+            </div>
+            <div><button className="button button-primary" disabled={busy} onClick={() => void receiveTransfer()}>{busy ? "Receiving…" : "Confirm received"}</button></div>
           </div>}
-
-          {/* Cancel + Print */}
-          <div className="no-print" style={{ marginTop: 16, display: "flex", gap: 8 }}>
-            <button className="button button-secondary" onClick={printTransfer}>Print form</button>
-            {tfDetail.status !== "received" && tfDetail.status !== "cancelled" && (can("transfer.manage") || canManage) && <button className="button button-danger" disabled={busy} onClick={() => void cancelTransfer()}>Cancel transfer</button>}
-          </div>
         </div>}
       </Drawer>
 
-      {/* Print CSS */}
       <style>{`
         @media print {
           body > *:not(.drawer-scrim) { display: none !important; }
@@ -865,6 +1086,6 @@ export default function InventoryPage() {
         }
         @media screen { .print-only { display: none; } }
       `}</style>
-    </>}
+    </div>}
   </main>;
 }
