@@ -53,7 +53,7 @@ test.describe("form flow: create form → verify fields", () => {
   test("clicking new form toggles the form builder", async ({ page }) => {
     await page.goto("/content");
     await page.getByRole("button", { name: /new form/i }).click();
-    await expect(page.locator(".manage-form")).toBeVisible();
+    await expect(page.locator(".content-form")).toBeVisible();
     await expect(page.locator('input[name="name"]')).toBeVisible();
   });
 
@@ -61,13 +61,13 @@ test.describe("form flow: create form → verify fields", () => {
     await page.goto("/content");
     await page.getByRole("button", { name: /new form/i }).click();
     await expect(page.locator(".drag-handle")).toHaveCount(5);
-    await expect(page.locator('input[aria-label="Label"]').first()).toHaveValue("Full name");
+    await expect(page.locator('input[aria-label="Field label"]').first()).toHaveValue("Full name");
   });
 
   test("form builder has field type selector", async ({ page }) => {
     await page.goto("/content");
     await page.getByRole("button", { name: /new form/i }).click();
-    const typeSelects = page.locator('select[aria-label="Type"]');
+    const typeSelects = page.locator('select[aria-label="Field type"]');
     await expect(typeSelects.first()).toBeVisible();
     const options = await typeSelects.first().locator("option").allTextContents();
     expect(options).toContain("text");
@@ -79,9 +79,9 @@ test.describe("form flow: create form → verify fields", () => {
   test("add field button inserts a new field before consent", async ({ page }) => {
     await page.goto("/content");
     await page.getByRole("button", { name: /new form/i }).click();
-    const initialCount = await page.locator(".theme-row").count();
+    const initialCount = await page.locator(".field-row").count();
     await page.getByRole("button", { name: /add field/i }).click();
-    await expect(page.locator(".theme-row")).toHaveCount(initialCount + 1);
+    await expect(page.locator(".field-row")).toHaveCount(initialCount + 1);
   });
 
   test("form action dropdown has lead and appointment options", async ({ page }) => {
