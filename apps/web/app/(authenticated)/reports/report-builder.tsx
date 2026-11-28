@@ -166,14 +166,14 @@ export default function ReportBuilder({ canManage }: { canManage: boolean }) {
           <fieldset className="report-fieldset"><legend>Group by <span className="field-optional">up to 2</span></legend>{source?.dimensions.map((d) => <label key={d.key} className="report-check"><input type="checkbox" checked={config.group_by.includes(d.key)} onChange={() => toggleGroup(d.key)} />{d.label}</label>)}</fieldset>
           <label>Date range<select value={config.range_preset} onChange={(e) => setConfig({ ...config, range_preset: e.target.value })}>{RANGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           {source && source.filters.length > 0 && <fieldset className="report-fieldset"><legend>Filters <span className="field-optional">optional</span></legend>{source.filters.map((f) => <label key={f.key} className="report-filter">{f.key}<input value={config.filters[f.key] ?? ""} placeholder={f.type === "uuid" ? "exact id" : "exact value"} onChange={(e) => setConfig({ ...config, filters: { ...config.filters, [f.key]: e.target.value } })} /></label>)}</fieldset>}
+          {canManage && <>
+            <input className="report-name-input" placeholder="Report name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <input className="report-name-input" placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
+          </>}
           <div className="report-builder-actions">
             <button type="button" className="button button-secondary" disabled={busy} onClick={() => void runPreview()}>Preview</button>
-            {canManage && <>
-              <input className="report-name-input" placeholder="Report name" value={name} onChange={(e) => setName(e.target.value)} required />
-              <button type="submit" className="button button-primary" disabled={busy || !name.trim()}>{editing ? "Update" : "Save report"}<span>↗</span></button>
-            </>}
+            {canManage && <button type="submit" className="button button-primary" disabled={busy || !name.trim()}>{editing ? "Update" : "Save report"}<span>↗</span></button>}
           </div>
-          {canManage && <input className="report-name-input" placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />}
         </form>
       </section>
 

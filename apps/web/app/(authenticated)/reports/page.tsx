@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../_lib/client";
 import { useToast } from "../_lib/toast";
 import { useClinicCurrency } from "../_lib/clinic-context";
@@ -20,13 +20,33 @@ type DailyStat = { date: string; appointments: number; new_patients: number; rev
 type ChannelStat = { channel: string; leads: number; converted: number };
 type FunnelStep = { stage: string; count: number };
 type TopService = { name: string; count: number; revenue_minor: number };
+type Section = "trends" | "care" | "demand" | "cash" | "ops" | "builder";
+type ChartMetric = "appointments" | "new_patients" | "revenue_minor" | "no_shows";
+
+const SECTIONS: { key: Section; label: string }[] = [
+  { key: "trends", label: "Trends" },
+  { key: "care", label: "Care Flow" },
+  { key: "demand", label: "Demand" },
+  { key: "cash", label: "Cash Position" },
+  { key: "ops", label: "Operational Health" },
+  { key: "builder", label: "Report Builder" },
+];
+const METRICS: { key: ChartMetric; label: string }[] = [
+  { key: "appointments", label: "Appointments" },
+  { key: "new_patients", label: "New patients" },
+  { key: "revenue_minor", label: "Revenue" },
+  { key: "no_shows", label: "No-shows" },
+];
+const AGING_LABELS: Record<string, string> = { "0_29": "0–29 days", "30_59": "30–59 days", "60_89": "60–89 days", "90_plus": "90+ days" };
 
 const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+const agingLabel = (bucket: string) => AGING_LABELS[bucket] ?? label(bucket);
 const shortDate = (iso: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(iso));
 const channelColors = ["#274c42", "#3d7a6a", "#5ba894", "#8cc5b3", "#b84f38", "#d4795e"];
 // The chart endpoints take 7d/30d/90d/365d; map the report window onto that.
 const rangeForDays = (value: string) => (value === "7" ? "7d" : value === "90" ? "90d" : value === "365" ? "365d" : "30d");
 const money = (minor: number, currency: string) => new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 }).format(minor / 100);
+const compactMoney = (minor: number, currency: string) => new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(minor / 100);
 const rate = (num: number, den: number) => (den > 0 ? num / den : 0);
 const duration = (s: number) => (s >= 3600 ? `${Math.round(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : s >= 60 ? `${Math.round(s / 60)}m` : `${Math.round(s)}s`);
 const pctFmt = (value: number) => `${Math.round(value * 100)}%`;
@@ -43,6 +63,37 @@ const pointDelta = (current: number, prior: number): { label: string; up: boolea
 // Reuse the Analytics card trend colours; for "lower is better" KPIs an increase is a down-trend.
 const trendCls = (up: boolean, goodWhenUp = true) => (up === goodWhenUp ? "trend-up" : "trend-down");
 
+// Small presentational helpers keep each tab panel readable.
+function Stat({ label: statLabel, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: "dark" | "warn" | "good" }) {
+  return <div className={`rep-stat${tone ? ` is-${tone}` : ""}`}>
+    <span>{statLabel}</span>
+    <strong>{value}</strong>
+    {hint && <small>{hint}</small>}
+  </div>;
+}
+
+function BarRow({ label: rowLabel, value, max, meta, tone }: { label: string; value: number; max: number; meta: string; tone?: "warn" | "soft" | "muted" }) {
+  return <div className="rep-bar-row">
+    <span>{rowLabel}</span>
+    <div className="rep-track"><span className={`rep-fill${tone ? ` is-${tone}` : ""}`} style={{ width: `${Math.max(value > 0 ? 3 : 0, (value / Math.max(1, max)) * 100)}%` }} /></div>
+    <span className="rep-value">{meta}</span>
+  </div>;
+}
+
+function Panel({ eyebrow, title, note, aside, children }: { eyebrow: string; title: string; note?: string; aside?: ReactNode; children: ReactNode }) {
+  return <section className="rep-panel">
+    <div className="rep-panel-head">
+      <div>
+        <p className="eyebrow">{eyebrow}</p>
+        <h2>{title}</h2>
+        {note && <p>{note}</p>}
+      </div>
+      {aside}
+    </div>
+    {children}
+  </section>;
+}
+
 export default function ReportsPage() {
   const clinicCurrency = useClinicCurrency();
   const [report, setReport] = useState<Report | null>(null);
@@ -52,7 +103,8 @@ export default function ReportsPage() {
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [section, setSection] = useState<"trends" | "care" | "demand" | "cash" | "ops" | "builder">("trends");
+  const [section, setSection] = useState<Section>("trends");
+  const [metric, setMetric] = useState<ChartMetric>("appointments");
   const [daily, setDaily] = useState<DailyStat[]>([]);
   const [channels, setChannels] = useState<ChannelStat[]>([]);
   const [funnel, setFunnel] = useState<FunnelStep[]>([]);
@@ -125,13 +177,21 @@ export default function ReportsPage() {
     toast.success("CSV downloaded.");
   }
 
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const next = (index + (event.key === "ArrowRight" ? 1 : -1) + SECTIONS.length) % SECTIONS.length;
+    setSection(SECTIONS[next].key);
+    document.getElementById(`report-tab-${SECTIONS[next].key}`)?.focus();
+  }
+
   const can = (p: string) => permissions.includes(p);
   const appointmentTotal = useMemo(() => report?.appointments.reduce((total, item) => total + item.count, 0) ?? 0, [report]);
   const leadTotal = useMemo(() => report?.leads.reduce((total, item) => total + item.count, 0) ?? 0, [report]);
   const maxAppointment = Math.max(...(report?.appointments.map((item) => item.count) ?? [1]), 1);
-  const chartMax = useMemo(() => Math.max(1, ...daily.map((d) => d.appointments)), [daily]);
   const funnelMax = useMemo(() => Math.max(1, ...funnel.map((f) => f.count)), [funnel]);
   const totalLeads = useMemo(() => channels.reduce((sum, c) => sum + c.leads, 0), [channels]);
+  const maxService = Math.max(1, ...topServices.map((s) => s.count));
   const kpiView = useMemo(() => {
     if (!report) return null;
     const k = report.kpis;
@@ -150,6 +210,237 @@ export default function ReportsPage() {
       revPerPatient: fin ? { value: money(Math.round(perPatient(fin.paid.current, fin.billed.current)), clinicCurrency), d: delta(perPatient(fin.paid.current, fin.billed.current), perPatient(fin.paid.prior, fin.billed.prior)) } : null,
     };
   }, [report, clinicCurrency]);
+
+  // Trends chart: one metric at a time keeps the 365-day window readable.
+  const chart = useMemo(() => {
+    const values = daily.map((d) => d[metric]);
+    const max = Math.max(1, ...values);
+    const total = values.reduce((sum, v) => sum + v, 0);
+    let bestIdx = 0;
+    values.forEach((v, i) => { if (v > values[bestIdx]) bestIdx = i; });
+    const fmt = (v: number) => (metric === "revenue_minor" ? money(v, clinicCurrency) : String(v));
+    return { values, max, total, bestIdx, fmt };
+  }, [daily, metric, clinicCurrency]);
+
+  // Care flow summary derived from the same status counts the bars show.
+  const care = useMemo(() => {
+    const by = (status: string) => report?.appointments.find((a) => a.status === status)?.count ?? 0;
+    const total = appointmentTotal;
+    const sorted = [...(report?.appointments ?? [])].sort((a, b) => b.count - a.count);
+    return {
+      total,
+      completed: by("completed"),
+      cancelled: by("cancelled"),
+      noShows: by("no_show"),
+      completion: rate(by("completed"), total),
+      cancelRate: rate(by("cancelled"), total),
+      noShowRate: rate(by("no_show"), total),
+      sorted,
+    };
+  }, [report, appointmentTotal]);
+
+  const queue = report?.queue;
+  const queueSeenRate = rate(queue?.completed ?? 0, queue?.arrivals ?? 0);
+  const queueLeftRate = rate(queue?.cancelled ?? 0, queue?.arrivals ?? 0);
+  const maxQueue = Math.max(1, queue?.arrivals ?? 1, queue?.completed ?? 0, queue?.cancelled ?? 0);
+
+  const followups = report?.operational.followups;
+  const followupOpen = (followups?.overdue ?? 0) + (followups?.due_today ?? 0) + (followups?.upcoming ?? 0);
+  const followupDone = rate(followups?.completed ?? 0, (followups?.completed ?? 0) + followupOpen);
+  const inventory = report?.operational.inventory;
+  const leadBy = (status: string) => report?.leads.find((l) => l.status === status)?.count ?? 0;
+  const needsAttention = leadBy("new") + leadBy("contacted");
+  const cashMethods = report?.financial?.payment_methods ?? [];
+  const maxMethod = Math.max(1, ...cashMethods.map((m) => m.paid_minor));
+  const cashAging = report?.financial?.aging ?? [];
+  const maxAging = Math.max(1, ...cashAging.map((b) => b.outstanding_minor));
+
+  const panelFor = (key: Section) => report && <div role="tabpanel" id={`report-panel-${key}`} aria-labelledby={`report-tab-${key}`} className="rep-tabpanel">
+
+    {key === "trends" && <>
+      <Panel eyebrow="TRENDS" title="Daily pulse" note="One metric at a time across the selected window. Charts are clinic-wide; the branch filter does not apply."
+        aside={<div className="rep-seg" role="group" aria-label="Trend metric">
+          {METRICS.map((m) => <button key={m.key} type="button" aria-pressed={metric === m.key} onClick={() => setMetric(m.key)}>{m.label}</button>)}
+        </div>}>
+        {daily.length === 0
+          ? <div className="dashboard-empty"><strong>{loading ? "Loading chart data…" : "No data for this period"}</strong><span>Try a wider window or record activity first.</span></div>
+          : <>
+            <div className="bar-chart rep-chart" role="img" aria-label={`Daily ${METRICS.find((m) => m.key === metric)?.label.toLowerCase()} chart`}>
+              {daily.map((d, i) => {
+                const value = d[metric];
+                const step = Math.max(1, Math.floor(daily.length / 7));
+                // Keep the final label clear of the last periodic tick so they never overlap.
+                const showLabel = i === 0 || i === daily.length - 1 || (i % step === 0 && daily.length - 1 - i >= Math.ceil(step / 2));
+                return <div key={d.date} className="chart-bar" title={`${shortDate(d.date)} · ${chart.fmt(value)}`}
+                  style={{ height: `${Math.max(4, (value / chart.max) * 100)}%` }}>
+                  <span className="chart-bar-value">{metric === "revenue_minor" ? compactMoney(value, clinicCurrency) : value}</span>
+                  {showLabel && <span className="chart-bar-label">{shortDate(d.date)}</span>}
+                </div>;
+              })}
+            </div>
+            <div className="rep-chart-summary">
+              <div><span>Total</span><strong>{chart.fmt(chart.total)}</strong></div>
+              <div><span>Daily average</span><strong>{chart.fmt(Math.round(chart.total / Math.max(1, daily.length)))}</strong></div>
+              <div><span>Best day</span><strong>{daily.length ? shortDate(daily[chart.bestIdx]?.date ?? "") : "—"}</strong></div>
+            </div>
+          </>}
+      </Panel>
+
+      <div className="rep-grid-2">
+        <Panel eyebrow="DEMAND" title="Conversion funnel" note="Leads that reached each stage; the bar is cumulative.">
+          {funnel.length === 0
+            ? <div className="dashboard-empty"><strong>{loading ? "Loading…" : "No funnel data"}</strong><span>Leads will populate the funnel as they arrive.</span></div>
+            : <div className="funnel-chart">{funnel.map((step) => <div className="funnel-step" key={step.stage}><span className="funnel-label">{label(step.stage)}</span><div className="funnel-bar" style={{ width: `${Math.max(8, (step.count / funnelMax) * 100)}%` }}><span>{step.count}</span></div></div>)}</div>}
+        </Panel>
+        <Panel eyebrow="ACQUISITION" title="Lead channels" note="Where enquiries come from in this window.">
+          {channels.length === 0
+            ? <div className="dashboard-empty"><strong>{loading ? "Loading…" : "No channel data"}</strong><span>Channel sources appear once leads are captured.</span></div>
+            : <>
+              <div className="donut-chart"><svg viewBox="0 0 36 36" style={{ width: "100%", height: "100%", transform: "rotate(-90deg)" }}>{(() => { let offset = 0; return channels.map((ch, i) => { const pct = totalLeads > 0 ? (ch.leads / totalLeads) * 100 : 0; const el = <circle key={ch.channel} cx="18" cy="18" r="15.5" fill="none" stroke={channelColors[i % channelColors.length]} strokeWidth="5" strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={-offset} />; offset += pct; return el; }); })()}</svg><div className="donut-center"><strong>{totalLeads}</strong><small>leads</small></div></div>
+              <div className="donut-legend">{channels.map((ch, i) => <span key={ch.channel}><i style={{ background: channelColors[i % channelColors.length] }} />{ch.channel} ({ch.leads})</span>)}</div>
+            </>}
+        </Panel>
+      </div>
+
+      <Panel eyebrow="PERFORMANCE" title="Top services" note="By appointment volume in this window." aside={<span className="rep-pill">{topServices.length} service{topServices.length !== 1 ? "s" : ""}</span>}>
+        {topServices.length === 0
+          ? <div className="dashboard-empty"><strong>{loading ? "Loading…" : "No service data"}</strong><span>Services appear once appointments are booked.</span></div>
+          : <div className="invoice-list">{topServices.map((s, i) => <article className="invoice-row" key={s.name}><div className="invoice-mark" style={{ fontSize: "0.85rem", fontWeight: 600 }}>#{i + 1}</div><div className="invoice-main"><h3>{s.name}</h3><p>{s.count} appointment{s.count !== 1 ? "s" : ""} · {money(s.revenue_minor, clinicCurrency)} revenue</p></div><div className="rep-rank" aria-hidden="true"><div className="rep-track"><span className="rep-fill" style={{ width: `${Math.max(5, (s.count / maxService) * 100)}%` }} /></div></div></article>)}</div>}
+      </Panel>
+    </>}
+
+    {key === "care" && <>
+      <div className="rep-stats">
+        <Stat label="Appointments" value={care.total} hint={`in the last ${report.period_days} days`} />
+        <Stat label="Completed" value={care.completed} hint={`${pctFmt(care.completion)} completion`} tone="good" />
+        <Stat label="Cancelled" value={care.cancelled} hint={`${pctFmt(care.cancelRate)} of visits`} />
+        <Stat label="No-shows" value={care.noShows} hint={`${pctFmt(care.noShowRate)} of visits`} tone={care.noShows > 0 ? "warn" : undefined} />
+      </div>
+
+      <div className="rep-grid-2">
+        <Panel eyebrow="CARE FLOW" title="Appointments by state" note="Every state in the window, largest first." aside={<span className="rep-pill">{report.period_days} days</span>}>
+          {care.sorted.length === 0
+            ? <div className="dashboard-empty"><strong>No appointment activity</strong><span>There is no activity in this reporting window.</span></div>
+            : <div className="rep-bars">{care.sorted.map((item) => <BarRow key={item.status} label={label(item.status)} value={item.count} max={maxAppointment} meta={`${item.count} · ${pctFmt(rate(item.count, care.total))}`} />)}</div>}
+          <div className="report-card-links"><Link className="text-link" href="/schedule">Open Schedule <span>↗</span></Link><Link className="text-link" href="/queue">Open Queue <span>↗</span></Link></div>
+        </Panel>
+
+        <Panel eyebrow="TREATMENT PACKAGES" title="Sessions in motion" note="Packages sold inside the window and how much of each bundle is used." aside={<span className="rep-pill">{report.package_utilization.packages} packages</span>}>
+          <div className="rep-package">
+            <div className="rep-package-bar"><span style={{ width: `${Math.min(100, rate(report.package_utilization.sessions_used, report.package_utilization.sessions_purchased) * 100)}%` }} /></div>
+            <div className="rep-bars">
+              <BarRow label="Purchased" value={report.package_utilization.sessions_purchased} max={Math.max(1, report.package_utilization.sessions_purchased)} meta={String(report.package_utilization.sessions_purchased)} tone="muted" />
+              <BarRow label="Used" value={report.package_utilization.sessions_used} max={Math.max(1, report.package_utilization.sessions_purchased)} meta={String(report.package_utilization.sessions_used)} />
+              <BarRow label="Remaining" value={report.package_utilization.sessions_remaining} max={Math.max(1, report.package_utilization.sessions_purchased)} meta={String(report.package_utilization.sessions_remaining)} tone="soft" />
+            </div>
+            <small className="report-section-note">{pctFmt(rate(report.package_utilization.sessions_used, report.package_utilization.sessions_purchased))} of purchased sessions have been used.</small>
+          </div>
+          <div className="report-card-links"><Link className="text-link" href="/packages">Open Packages <span>↗</span></Link></div>
+        </Panel>
+      </div>
+    </>}
+
+    {key === "demand" && queue && <>
+      <div className="rep-stats">
+        <Stat label="Backlog now" value={queue.backlog} hint="waiting + in consultation" tone={queue.backlog > 0 ? "dark" : undefined} />
+        <Stat label="Waiting" value={queue.waiting_now} hint="not yet called" />
+        <Stat label="In consultation" value={queue.in_service_now} hint="being seen" />
+        <Stat label="Avg wait" value={queue.wait_samples > 0 ? duration(queue.avg_wait_seconds) : "—"} hint={queue.wait_samples > 0 ? `from ${queue.wait_samples} visits` : "no samples yet"} />
+      </div>
+
+      <Panel eyebrow="DEMAND" title="Queue activity" note={`Live patient flow from reception, checked in during the last ${report.period_days} days.`} aside={<span className={`rep-pill${queue.backlog > 0 ? " is-warn" : ""}`}>{queue.backlog} in queue now</span>}>
+        <div className="rep-bars">
+          <BarRow label="Arrivals" value={queue.arrivals} max={maxQueue} meta={String(queue.arrivals)} />
+          <BarRow label="Seen" value={queue.completed} max={maxQueue} meta={`${queue.completed} · ${pctFmt(queueSeenRate)}`} tone="soft" />
+          <BarRow label="Left queue" value={queue.cancelled} max={maxQueue} meta={`${queue.cancelled} · ${pctFmt(queueLeftRate)}`} tone={queue.cancelled > 0 ? "warn" : "muted"} />
+        </div>
+        <small className="report-section-note">Throughput is seen ÷ arrivals. Backlog is point-in-time; arrivals, seen and left-queue cover the window by check-in date.</small>
+        <div className="report-card-links"><Link className="text-link" href="/queue">Open Queue <span>↗</span></Link></div>
+      </Panel>
+
+      <Panel eyebrow="ACQUISITION" title="Channel conversion" note="Leads captured per source and how many became patients." aside={<span className="rep-pill">{totalLeads} leads</span>}>
+        {channels.length === 0
+          ? <div className="dashboard-empty"><strong>No channel data</strong><span>Leads will populate this table as they arrive.</span></div>
+          : <div className="rep-table-wrap"><table className="rep-table">
+            <thead><tr><th>Channel</th><th>Leads</th><th>Converted</th><th>Conversion</th></tr></thead>
+            <tbody>{channels.map((ch) => <tr key={ch.channel}>
+              <td>{label(ch.channel)}</td>
+              <td>{ch.leads}</td>
+              <td>{ch.converted}</td>
+              <td><div className="rep-table-bar"><div className="rep-track"><span className="rep-fill is-soft" style={{ width: `${Math.max(ch.converted > 0 ? 3 : 0, rate(ch.converted, ch.leads) * 100)}%` }} /></div><span className="rep-value">{pctFmt(rate(ch.converted, ch.leads))}</span></div></td>
+            </tr>)}</tbody>
+          </table></div>}
+      </Panel>
+    </>}
+
+    {key === "cash" && <Panel eyebrow="CASH POSITION" title="Collected and open" note="Cash is dated by payment date; outstanding covers every open invoice, not just this window." aside={<span className="rep-pill">authorized view</span>}>
+      {report.financial ? <>
+        <div className="rep-stats">
+          <Stat label="Collected" value={money(report.financial.collected_minor, clinicCurrency)} hint={`payments in ${report.period_days}d`} tone="dark" />
+          <Stat label="Refunds" value={money(report.financial.refunds_minor, clinicCurrency)} hint="recorded in window" tone={report.financial.refunds_minor > 0 ? "warn" : undefined} />
+          <Stat label="Net collected" value={money(report.financial.net_collected_minor, clinicCurrency)} hint="collected − refunds" />
+          <Stat label="Invoiced" value={money(report.financial.invoiced_minor, clinicCurrency)} hint={`${report.financial.invoices} invoices`} />
+        </div>
+
+        <div className="rep-grid-2 rep-cash-grid">
+          <div>
+            <h3 className="rep-subhead">Payment methods</h3>
+            {cashMethods.length === 0
+              ? <div className="dashboard-empty"><strong>No payments recorded</strong><span>Collections in this window will appear here.</span></div>
+              : <div className="rep-bars">{cashMethods.map((m) => <BarRow key={m.method} label={label(m.method)} value={m.paid_minor} max={maxMethod} meta={money(m.paid_minor, clinicCurrency)} />)}</div>}
+          </div>
+          <div>
+            <h3 className="rep-subhead">Outstanding aging <span className="rep-pill">{money(report.financial.outstanding_all_minor, clinicCurrency)} open</span></h3>
+            {cashAging.length === 0
+              ? <div className="dashboard-empty"><strong>Nothing outstanding</strong><span>Every invoice is settled.</span></div>
+              : <div className="rep-bars">{cashAging.map((b) => <BarRow key={b.bucket} label={agingLabel(b.bucket)} value={b.outstanding_minor} max={maxAging} meta={`${money(b.outstanding_minor, clinicCurrency)} · ${b.invoices}`} tone={b.bucket === "90_plus" ? "warn" : undefined} />)}</div>}
+          </div>
+        </div>
+        <small className="report-section-note">Ageing is measured from the invoice issue date. {report.financial.invoices} invoices were issued in this window; the buckets cover all {cashAging.reduce((sum, b) => sum + b.invoices, 0)} open invoices.</small>
+      </> : <div className="dashboard-empty"><strong>Financial data restricted</strong><span>Your role does not include billing.read.</span></div>}
+      <div className="report-card-links"><Link className="text-link" href="/billing">Open Billing <span>↗</span></Link><Link className="text-link" href="/finance">Open Finance <span>↗</span></Link></div>
+    </Panel>}
+
+    {key === "ops" && <div className="rep-grid-3">
+      <Panel eyebrow="OPERATIONAL HEALTH · FOLLOW-UPS" title="Follow-up tasks" aside={<span className="rep-pill">{pctFmt(followupDone)} done</span>}>
+        <div className="rep-stats rep-stats-stack">
+          <Stat label="Overdue" value={followups?.overdue ?? 0} hint="past due, still open" tone={(followups?.overdue ?? 0) > 0 ? "warn" : undefined} />
+          <Stat label="Due today" value={followups?.due_today ?? 0} hint="due by end of day" />
+          <Stat label="Upcoming" value={followups?.upcoming ?? 0} hint="scheduled ahead" />
+          <Stat label="Completed" value={followups?.completed ?? 0} hint={`in ${report.period_days}d`} tone="good" />
+        </div>
+        <small className="report-section-note">Open tasks by actual due date; clinic-wide, since follow-ups carry no branch.</small>
+        <div className="report-card-links"><Link className="text-link" href="/operations">Open Follow-ups <span>↗</span></Link><Link className="text-link" href="/operations?status=completed">Completed <span>↗</span></Link></div>
+      </Panel>
+
+      <Panel eyebrow="OPERATIONAL HEALTH · LEADS" title="Lead pipeline" aside={<span className="rep-pill">{leadTotal} total</span>}>
+        {report.leads.length === 0
+          ? <div className="dashboard-empty"><strong>No lead activity</strong><span>New enquiries will appear here as they arrive.</span></div>
+          : <div className="rep-stats rep-stats-stack">
+            <Stat label="Need attention" value={needsAttention} hint="new + contacted" tone={needsAttention > 0 ? "warn" : undefined} />
+            <Stat label="Qualified" value={leadBy("qualified")} hint="ready to book" />
+            <Stat label="Converted" value={report.kpis.conversions.current} hint="linked to a patient" tone="good" />
+            <Stat label="Lost" value={leadBy("lost")} hint="closed without booking" />
+          </div>}
+        <small className="report-section-note">A lead counts as converted once it is linked to a patient. Conversion rate is {kpiView?.conversion.value ?? "—"}.</small>
+        <div className="report-card-links"><Link className="text-link" href="/leads">Open Leads <span>↗</span></Link><Link className="text-link" href="/leads?status=qualified">Qualified <span>↗</span></Link><Link className="text-link" href="/leads?status=lost">Lost <span>↗</span></Link></div>
+      </Panel>
+
+      <Panel eyebrow="OPERATIONAL HEALTH · INVENTORY" title="Stock levels" aside={<span className="rep-pill">{inventory?.tracked ?? 0} tracked</span>}>
+        <div className="rep-stats rep-stats-stack">
+          <Stat label="Tracked" value={inventory?.tracked ?? 0} hint="active branch products" />
+          <Stat label="In stock" value={inventory?.in_stock ?? 0} hint="above reorder point" tone="good" />
+          <Stat label="Low stock" value={inventory?.low_stock ?? 0} hint="at or below threshold" tone={(inventory?.low_stock ?? 0) > 0 ? "warn" : undefined} />
+          <Stat label="Out of stock" value={inventory?.out_of_stock ?? 0} hint="on-hand is zero" tone={(inventory?.out_of_stock ?? 0) > 0 ? "warn" : undefined} />
+        </div>
+        <small className="report-section-note">On-hand per branch-product against each product&rsquo;s reorder threshold; low excludes out-of-stock.</small>
+        <div className="report-card-links"><Link className="text-link" href="/inventory">Open Inventory <span>↗</span></Link></div>
+      </Panel>
+    </div>}
+
+    {key === "builder" && <ReportBuilder canManage={permissions.includes("report.manage")} />}
+  </div>;
+
   return <main className="workspace-page reports-page">
     <div className="workspace-page-header">
       <div>
@@ -198,146 +489,14 @@ export default function ReportsPage() {
 
       {branchId && <p className="report-branch-note">New patients, cash position, packages, queue demand, follow-ups and the trend charts are clinic-wide — those records carry no branch, so the branch filter does not change them. Appointments, leads and inventory are branch-filtered.</p>}
 
-      <div className="pipeline-toolbar"><div className="pipeline-tabs" role="tablist" aria-label="Report sections">
-        <button role="tab" aria-selected={section === "trends"} className={section === "trends" ? "active" : ""} onClick={() => setSection("trends")}>Trends</button>
-        <button role="tab" aria-selected={section === "care"} className={section === "care" ? "active" : ""} onClick={() => setSection("care")}>Care Flow</button>
-        <button role="tab" aria-selected={section === "demand"} className={section === "demand" ? "active" : ""} onClick={() => setSection("demand")}>Demand</button>
-        <button role="tab" aria-selected={section === "cash"} className={section === "cash" ? "active" : ""} onClick={() => setSection("cash")}>Cash Position</button>
-        <button role="tab" aria-selected={section === "ops"} className={section === "ops" ? "active" : ""} onClick={() => setSection("ops")}>Operational Health</button>
-        <button role="tab" aria-selected={section === "builder"} className={section === "builder" ? "active" : ""} onClick={() => setSection("builder")}>Report Builder</button>
+      <div className="pipeline-toolbar rep-toolbar"><div className="pipeline-tabs rep-tabs" role="tablist" aria-label="Report sections">
+        {SECTIONS.map((item, index) => <button key={item.key} id={`report-tab-${item.key}`} role="tab"
+          aria-selected={section === item.key} aria-controls={`report-panel-${item.key}`}
+          className={section === item.key ? "active" : ""}
+          onClick={() => setSection(item.key)} onKeyDown={(e) => moveTab(e, index)}>{item.label}</button>)}
       </div></div>
 
-      {section === "builder" && <ReportBuilder canManage={permissions.includes("report.manage")} />}
-
-      {section === "trends" && <>
-        <section className="surface-card report-card">
-          <div className="surface-card-heading"><div><p className="eyebrow">TRENDS</p><h2>Daily appointments</h2></div><span className="muted-mono">{report.period_days} DAYS</span></div>
-          {daily.length === 0
-            ? <div className="dashboard-empty"><strong>{loading ? "Loading chart data…" : "No data for this period"}</strong></div>
-            : <div className="bar-chart" role="img" aria-label="Daily appointments chart">
-              {daily.map((d, i) => <div key={d.date} className="chart-bar" style={{ height: `${Math.max(4, (d.appointments / chartMax) * 100)}%` }}>
-                <span className="chart-bar-value">{d.appointments}</span>
-                {(i === 0 || i === daily.length - 1 || i % Math.max(1, Math.floor(daily.length / 7)) === 0) && <span className="chart-bar-label">{shortDate(d.date)}</span>}
-              </div>)}
-            </div>}
-        </section>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-          <section className="surface-card report-card">
-            <div className="surface-card-heading"><div><p className="eyebrow">DEMAND</p><h2>Conversion funnel</h2></div></div>
-            {funnel.length === 0
-              ? <div className="dashboard-empty"><strong>{loading ? "Loading…" : "No funnel data"}</strong></div>
-              : <div className="funnel-chart">{funnel.map((step) => <div className="funnel-step" key={step.stage}><span className="funnel-label">{label(step.stage)}</span><div className="funnel-bar" style={{ width: `${Math.max(8, (step.count / funnelMax) * 100)}%` }}><span>{step.count}</span></div></div>)}</div>}
-          </section>
-          <section className="surface-card report-card">
-            <div className="surface-card-heading"><div><p className="eyebrow">ACQUISITION</p><h2>Lead channels</h2></div></div>
-            {channels.length === 0
-              ? <div className="dashboard-empty"><strong>{loading ? "Loading…" : "No channel data"}</strong></div>
-              : <>
-                <div className="donut-chart"><svg viewBox="0 0 36 36" style={{ width: "100%", height: "100%", transform: "rotate(-90deg)" }}>{(() => { let offset = 0; return channels.map((ch, i) => { const pct = totalLeads > 0 ? (ch.leads / totalLeads) * 100 : 0; const el = <circle key={ch.channel} cx="18" cy="18" r="15.5" fill="none" stroke={channelColors[i % channelColors.length]} strokeWidth="5" strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={-offset} />; offset += pct; return el; }); })()}</svg><div className="donut-center"><strong>{totalLeads}</strong><small>leads</small></div></div>
-                <div className="donut-legend">{channels.map((ch, i) => <span key={ch.channel}><i style={{ background: channelColors[i % channelColors.length] }} />{ch.channel} ({ch.leads})</span>)}</div>
-              </>}
-          </section>
-        </div>
-        <section className="surface-card report-card">
-          <div className="surface-card-heading"><div><p className="eyebrow">PERFORMANCE</p><h2>Top services</h2></div><span className="muted-mono">{topServices.length} SERVICE{topServices.length !== 1 ? "S" : ""}</span></div>
-          {topServices.length === 0
-            ? <div className="dashboard-empty"><strong>{loading ? "Loading…" : "No service data"}</strong></div>
-            : <div className="invoice-list">{topServices.map((s, i) => <article className="invoice-row" key={s.name}><div className="invoice-mark" style={{ fontSize: "0.85rem", fontWeight: 600 }}>#{i + 1}</div><div className="invoice-main"><h3>{s.name}</h3><p>{s.count} appointment{s.count !== 1 ? "s" : ""} · {money(s.revenue_minor, clinicCurrency)} revenue</p></div><div style={{ display: "flex", alignItems: "center", gap: 8 }}><div style={{ width: 80, height: 6, background: "var(--line)", borderRadius: 3, overflow: "hidden" }}><div style={{ width: `${Math.max(5, (s.count / Math.max(1, topServices[0]?.count ?? 1)) * 100)}%`, height: "100%", background: "linear-gradient(90deg,#274c42,#3d7a6a)", borderRadius: 3 }} /></div></div></article>)}</div>}
-        </section>
-      </>}
-
-      {section === "care" && <section className="surface-card report-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">CARE FLOW</p><h2>Appointments by state</h2></div><span className="muted-mono">{report.period_days} DAYS</span></div>
-        <div className="report-bars">
-          {report.appointments.length === 0 && <div className="dashboard-empty"><strong>No appointment activity</strong><span>There is no activity in this reporting window.</span></div>}
-          {report.appointments.map((item) => <div className="report-bar-row" key={item.status}><span>{label(item.status)}</span><div><i style={{ width: `${Math.max((item.count / maxAppointment) * 100, item.count ? 4 : 0)}%` }} /></div><b>{item.count}</b></div>)}
-        </div>
-        <div className="report-card-links"><Link className="text-link" href="/schedule">Open Schedule <span>↗</span></Link></div>
-      </section>}
-
-      {section === "demand" && <section className="surface-card report-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">DEMAND</p><h2>Queue activity</h2></div><span className="muted-mono">{report.queue.backlog} IN QUEUE NOW</span></div>
-        <div className="report-health-grid">
-          <div><strong className={report.queue.backlog > 0 ? "report-warn" : ""}>{report.queue.backlog}</strong><span>current backlog</span></div>
-          <div><strong>{report.queue.waiting_now}</strong><span>waiting now</span></div>
-          <div><strong>{report.queue.in_service_now}</strong><span>in consultation</span></div>
-          <div><strong>{report.queue.arrivals}</strong><span>arrivals · {report.period_days}d</span></div>
-          <div><strong>{report.queue.completed}</strong><span>seen · {report.period_days}d</span></div>
-          <div><strong>{report.queue.cancelled}</strong><span>left queue · {report.period_days}d</span></div>
-          <div><strong>{report.queue.wait_samples > 0 ? duration(report.queue.avg_wait_seconds) : "—"}</strong><span>{report.queue.wait_samples > 0 ? `avg wait to be seen (${report.queue.wait_samples})` : "avg wait · no data"}</span></div>
-        </div>
-        <small className="report-section-note">Live patient flow from the reception queue — not planned appointments. Backlog is point-in-time; arrivals, seen and left-queue cover the selected window by check-in date.</small>
-        <div className="report-card-links"><Link className="text-link" href="/queue">Open Queue <span>↗</span></Link></div>
-      </section>}
-
-      {section === "cash" && <section className="surface-card report-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">CASH POSITION</p><h2>Collected and open</h2></div><span className="muted-mono">AUTHORIZED VIEW</span></div>
-        {report.financial ? <div className="report-finance">
-          <div><span>Collected · this period</span><strong>{money(report.financial.collected_minor, clinicCurrency)}</strong></div>
-          <div><span>Refunds · this period</span><strong className={report.financial.refunds_minor > 0 ? "report-warn" : ""}>{money(report.financial.refunds_minor, clinicCurrency)}</strong></div>
-          <div><span>Net collected · this period</span><strong>{money(report.financial.net_collected_minor, clinicCurrency)}</strong></div>
-          <div><span>Outstanding · all open</span><strong>{money(report.financial.outstanding_all_minor, clinicCurrency)}</strong></div>
-          <small>Collected counts successful payments by payment date; net collected subtracts refunds recorded in this window. {report.financial.invoices} invoices issued in this window; outstanding and the aging buckets below cover every open invoice.</small>
-          <div className="report-mini-list"><strong>Payment methods</strong>{report.financial.payment_methods.map((item) => <span key={item.method}>{label(item.method)} · {money(item.paid_minor, clinicCurrency)}</span>)}</div>
-          <div className="report-mini-list"><strong>Outstanding aging</strong>{report.financial.aging.map((item) => <span key={item.bucket}>{label(item.bucket)} · {money(item.outstanding_minor, clinicCurrency)}</span>)}</div>
-        </div> : <div className="dashboard-empty"><strong>Financial data restricted</strong><span>Your role does not include billing.read.</span></div>}
-        <div className="report-card-links"><Link className="text-link" href="/billing">Open Billing <span>↗</span></Link><Link className="text-link" href="/finance">Open Finance <span>↗</span></Link></div>
-      </section>}
-
-      {section === "ops" && (() => {
-        const fu = report.operational.followups;
-        const fuOpen = fu.overdue + fu.due_today + fu.upcoming;
-        const fuCompletion = rate(fu.completed, fu.completed + fuOpen);
-        const inv = report.operational.inventory;
-        const leadBy = (s: string) => report.leads.find((l) => l.status === s)?.count ?? 0;
-        const needsAttention = leadBy("new") + leadBy("contacted");
-        return <>
-          <section className="surface-card report-card">
-            <div className="surface-card-heading"><div><p className="eyebrow">OPERATIONAL HEALTH · FOLLOW-UPS</p><h2>Follow-up tasks</h2></div><span className="muted-mono">{pctFmt(fuCompletion)} DONE</span></div>
-            <div className="report-health-grid">
-              <div><strong className={fu.overdue > 0 ? "report-warn" : ""}>{fu.overdue}</strong><span>overdue</span></div>
-              <div><strong>{fu.due_today}</strong><span>due today</span></div>
-              <div><strong>{fu.upcoming}</strong><span>upcoming</span></div>
-              <div><strong>{fu.completed}</strong><span>completed · {report.period_days}d</span></div>
-            </div>
-            <small className="report-section-note">Open tasks by actual due date; overdue means the due date has passed and the task is still open. Clinic-wide — follow-ups carry no branch.</small>
-            <div className="report-card-links"><Link className="text-link" href="/operations">Open Follow-ups <span>↗</span></Link><Link className="text-link" href="/operations?status=completed">Completed <span>↗</span></Link></div>
-          </section>
-          <section className="surface-card report-card">
-            <div className="surface-card-heading"><div><p className="eyebrow">OPERATIONAL HEALTH · LEADS</p><h2>Lead pipeline</h2></div><span className="muted-mono">{leadTotal} TOTAL</span></div>
-            {report.leads.length === 0
-              ? <div className="dashboard-empty"><strong>No lead activity</strong><span>New enquiries will appear here as they arrive.</span></div>
-              : <div className="report-health-grid">
-                <div><strong className={needsAttention > 0 ? "report-warn" : ""}>{needsAttention}</strong><span>need attention</span></div>
-                <div><strong>{leadBy("qualified")}</strong><span>qualified</span></div>
-                <div><strong>{report.kpis.conversions.current}</strong><span>converted</span></div>
-                <div><strong>{leadBy("lost")}</strong><span>lost</span></div>
-                <div><strong>{kpiView?.conversion.value ?? "—"}</strong><span>conversion rate</span></div>
-              </div>}
-            <small className="report-section-note">A lead counts as converted once it is linked to a patient. &ldquo;Need attention&rdquo; is new and contacted leads not yet qualified.</small>
-            <div className="report-card-links"><Link className="text-link" href="/leads">Open Leads <span>↗</span></Link><Link className="text-link" href="/leads?status=qualified">Qualified <span>↗</span></Link><Link className="text-link" href="/leads?status=lost">Lost <span>↗</span></Link></div>
-          </section>
-          <section className="surface-card report-card">
-            <div className="surface-card-heading"><div><p className="eyebrow">OPERATIONAL HEALTH · INVENTORY</p><h2>Stock levels</h2></div><span className="muted-mono">{inv.tracked} TRACKED</span></div>
-            <div className="report-health-grid">
-              <div><strong>{inv.in_stock}</strong><span>in stock</span></div>
-              <div><strong className={inv.low_stock > 0 ? "report-warn" : ""}>{inv.low_stock}</strong><span>low stock</span></div>
-              <div><strong className={inv.out_of_stock > 0 ? "report-warn" : ""}>{inv.out_of_stock}</strong><span>out of stock</span></div>
-            </div>
-            <small className="report-section-note">On-hand stock per branch-product against each product&rsquo;s reorder threshold. Low excludes out-of-stock; the schema tracks no reservations or expiry.</small>
-            <div className="report-card-links"><Link className="text-link" href="/inventory">Open Inventory <span>↗</span></Link></div>
-          </section>
-        </>;
-      })()}
-
-      {section !== "builder" && <section className="surface-card report-card report-package-card">
-        <div className="surface-card-heading"><div><p className="eyebrow">TREATMENT PACKAGES</p><h2>Sessions in motion</h2></div><span className="muted-mono">{report.package_utilization.packages} PACKAGES</span></div>
-        <div className="report-health-grid">
-          <div><strong>{report.package_utilization.sessions_purchased}</strong><span>sessions purchased</span></div>
-          <div><strong>{report.package_utilization.sessions_used}</strong><span>sessions used</span></div>
-          <div><strong>{report.package_utilization.sessions_remaining}</strong><span>sessions remaining</span></div>
-        </div>
-      </section>}
+      {panelFor(section)}
     </>}
   </main>;
 }
