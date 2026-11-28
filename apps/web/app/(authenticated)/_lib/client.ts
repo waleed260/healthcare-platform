@@ -100,6 +100,10 @@ export function patch<T>(url: string, body: unknown, fallback?: string): Promise
   return api<T>(url, { method: "PATCH", headers: writeHeaders(), body: JSON.stringify(body) }, fallback);
 }
 
+export function del<T>(url: string, fallback?: string): Promise<T> {
+  return api<T>(url, { method: "DELETE", headers: writeHeaders() }, fallback);
+}
+
 export const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 export const money = (minor: number, currency = "PKR") =>

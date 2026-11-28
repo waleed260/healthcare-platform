@@ -97,6 +97,17 @@ def form_update(form_id: UUID, payload: FormUpdate, request: Request, db: Sessio
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
 
 
+@router.delete("/forms/{form_id}")
+def form_delete(form_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write(request, db, session_token, csrf_token)
+    row = db.execute(text("DELETE FROM website_forms WHERE clinic_id = :c AND id = :id RETURNING id, name"), {"c": session["clinic_id"], "id": form_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
+    _audit(db, session, request, "website.form.delete", "website_form", form_id, name=row["name"])
+    db.commit()
+    return {"data": {"id": str(row["id"]), "deleted": True}, "meta": {"request_id": request.state.request_id}}
+
+
 @public_router.get("/forms/{form_id}")
 def public_form(clinic_slug: str, form_id: UUID, request: Request, db: Session = Depends(get_db)) -> dict:
     clinic_id = _public_slug_clinic_id(db, clinic_slug)
@@ -213,6 +224,17 @@ def post_status(post_id: UUID, payload: PostStatus, request: Request, db: Sessio
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
 
 
+@router.delete("/posts/{post_id}")
+def post_delete(post_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write(request, db, session_token, csrf_token)
+    row = db.execute(text("DELETE FROM website_posts WHERE clinic_id = :c AND id = :id RETURNING id, title, status"), {"c": session["clinic_id"], "id": post_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Post not found.", status.HTTP_404_NOT_FOUND)
+    _audit(db, session, request, "website.post.delete", "website_post", post_id, title=row["title"])
+    db.commit()
+    return {"data": {"id": str(row["id"]), "deleted": True}, "meta": {"request_id": request.state.request_id}}
+
+
 @public_router.get("/posts")
 def public_posts(clinic_slug: str, request: Request, limit: int = Query(default=20, ge=1, le=50), db: Session = Depends(get_db)) -> dict:
     clinic_id = _public_slug_clinic_id(db, clinic_slug)
@@ -271,6 +293,17 @@ def testimonial_moderate(testimonial_id: UUID, payload: TestimonialModerate, req
     _audit(db, session, request, f"website.testimonial.{payload.status}", "website_testimonial", testimonial_id)
     db.commit()
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+@router.delete("/testimonials/{testimonial_id}")
+def testimonial_delete(testimonial_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write(request, db, session_token, csrf_token)
+    row = db.execute(text("DELETE FROM website_testimonials WHERE clinic_id = :c AND id = :id RETURNING id, author_name, status"), {"c": session["clinic_id"], "id": testimonial_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Testimonial not found.", status.HTTP_404_NOT_FOUND)
+    _audit(db, session, request, "website.testimonial.delete", "website_testimonial", testimonial_id, author_name=row["author_name"])
+    db.commit()
+    return {"data": {"id": str(row["id"]), "deleted": True}, "meta": {"request_id": request.state.request_id}}
 
 
 @public_router.get("/testimonials")
