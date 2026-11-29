@@ -341,7 +341,7 @@ test.describe("Clinical Encounter Workflow", () => {
     await page.getByLabel("Motor Response (M)").selectOption("6");
 
     // Total = 15, should show "Mild"
-    await expect(page.getByText("15")).toBeVisible();
+    await expect(page.locator(".enc-d-gcs-score")).toHaveText("15");
     await expect(page.getByText("Mild")).toBeVisible();
   });
 
