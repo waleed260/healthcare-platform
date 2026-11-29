@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import styles from "./signup.module.css";
+import styles from "../auth.module.css";
 
 // Public, unauthenticated clinic signup. Submitting creates a PENDING request only —
 // no clinic, no account, no session. A Platform Super Admin reviews it; on approval the

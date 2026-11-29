@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { csrfToken, safeNextPath } from "../(authenticated)/_lib/client";
+import styles from "../auth.module.css";
 
 type Phase = "login" | "mfa" | "enroll";
 
@@ -122,9 +123,94 @@ export default function LoginPage() {
     finally { setBusy(false); }
   }
 
-  return <main className="auth-page"><div className="auth-panel"><Link className="wordmark" href="/">care<span>/</span>fully</Link><div className="auth-copy"><p className="eyebrow">SECURE CLINIC WORKSPACE</p><h1>{phase === "login" ? <>Welcome<br /><em>back.</em></> : phase === "enroll" ? <>Secure your<br /><em>workspace.</em></> : <>One more<br /><em>step.</em></>}</h1><p>{phase === "login" ? "Sign in to continue to your clinic workspace." : phase === "enroll" ? "Set up an authenticator before continuing. Save the recovery codes somewhere secure; they are shown only once." : recovery ? "Enter one unused recovery code to continue." : "Enter the verification code from your authenticator app."}</p></div>
-    {serverReady === false && <div className="workspace-alert workspace-alert-connecting" role="status">Connecting to your clinic server… This usually takes about a minute after the system starts.</div>}
-    {error && <div className="workspace-alert" role="alert">{error}</div>}
-    {phase === "login" ? <form className="auth-form" onSubmit={submitLogin}><label htmlFor="email">Clinic email</label><input id="email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button className="button button-primary auth-submit" type="submit" disabled={busy || serverReady === false}>{serverReady === false ? "Waiting for server…" : busy ? "Signing in…" : "Sign in"}<span>→</span></button>{googleEnabled && <button className="button button-secondary auth-submit" type="button" disabled={serverReady === false} onClick={() => window.location.assign("/api/v1/auth/google/start")}>Continue with Google <span>→</span></button>}<p className="auth-help">Forgot your password? Contact your clinic administrator. This workspace does not send recovery email or SMS.</p></form> : phase === "enroll" ? <><div className="auth-help"><strong>Authenticator secret</strong><code>{enrollment?.secret}</code><strong>Recovery codes</strong><code>{enrollment?.recovery_codes.join("\n")}</code></div><form className="auth-form" onSubmit={submitMfa}><label htmlFor="code">First authenticator code</label><input id="code" inputMode="numeric" autoComplete="one-time-code" minLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /><button className="button button-primary auth-submit" type="submit" disabled={busy}>{busy ? "Checking…" : "Verify and continue"}<span>→</span></button></form></> : <form className="auth-form" onSubmit={submitMfa}><label htmlFor="code">{recovery ? "Recovery code" : "Authenticator code"}</label><input id="code" inputMode="numeric" autoComplete="one-time-code" minLength={recovery ? 8 : 6} required value={code} onChange={(event) => setCode(event.target.value)} /><button className="button button-primary auth-submit" type="submit" disabled={busy}>{busy ? "Checking…" : "Continue"}<span>→</span></button><button className="text-link auth-switch" type="button" onClick={() => { setRecovery(!recovery); setCode(""); }}>{recovery ? "Use authenticator code" : "Use a recovery code"}</button></form>}
-    <p className="auth-footer"><Link href="/">Return to carefully</Link></p></div></main>;
+  return <main className={styles.page}>
+    <div className={styles.shell}>
+      <header className={styles.header}>
+        <Link className="wordmark" href="/">care<span>/</span>fully</Link>
+        <p className={styles.headerNote}>New clinic? <Link href="/signup">Request access</Link></p>
+      </header>
+
+      <section className={styles.card}>
+        <div className={styles.intro}>
+          <div>
+            <p className={styles.eyebrow}>SECURE CLINIC WORKSPACE</p>
+            <h1 className={styles.title}>{phase === "login" ? <>Welcome<br /><em>back.</em></> : phase === "enroll" ? <>Secure your<br /><em>workspace.</em></> : <>One more<br /><em>step.</em></>}</h1>
+            <p className={styles.lede}>{phase === "login" ? "Sign in to continue to your clinic workspace." : phase === "enroll" ? "Set up an authenticator before continuing. Save the recovery codes somewhere secure; they are shown only once." : recovery ? "Enter one unused recovery code to continue." : "Enter the verification code from your authenticator app."}</p>
+          </div>
+
+          <ul className={styles.trustList}>
+            <li><span className={styles.trustCheck} aria-hidden="true">✓</span><span><strong>Encrypted session</strong><small>Credentials stay in an HttpOnly, CSRF-protected session.</small></span></li>
+            <li><span className={styles.trustCheck} aria-hidden="true">✓</span><span><strong>Two-factor ready</strong><small>Authenticator and single-use recovery codes supported.</small></span></li>
+            <li><span className={styles.trustCheck} aria-hidden="true">✓</span><span><strong>Tenant isolated</strong><small>Clinic data is separated at the database layer.</small></span></li>
+          </ul>
+        </div>
+
+        <div className={styles.panel}>
+          {serverReady === false && <div className={`${styles.notice} ${styles.noticeConnecting}`} role="status">Connecting to your clinic server… This usually takes about a minute after the system starts.</div>}
+          {error && <div className={styles.error} role="alert">{error}</div>}
+
+          {phase === "login" ? <form className={styles.form} onSubmit={submitLogin}>
+            <div className={styles.formHead}>
+              <h2>Sign in</h2>
+              <p>Use the credentials issued to your clinic account.</p>
+            </div>
+
+            <div className={styles.grid}>
+              <label className={`${styles.field} ${styles.full}`} htmlFor="email">
+                <span>Clinic email</span>
+                <input id="email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+              </label>
+              <label className={`${styles.field} ${styles.full}`} htmlFor="password">
+                <span>Password</span>
+                <input id="password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+              </label>
+            </div>
+
+            <button className={styles.submit} type="submit" disabled={busy || serverReady === false}>{serverReady === false ? "Waiting for server…" : busy ? "Signing in…" : "Sign in"} <span aria-hidden="true">→</span></button>
+
+            {googleEnabled && <button className={styles.googleButton} type="button" disabled={serverReady === false} onClick={() => window.location.assign("/api/v1/auth/google/start")}>
+              <span className={styles.googleMark} aria-hidden="true">G</span>
+              Continue with Google
+              <span aria-hidden="true">→</span>
+            </button>}
+
+            <p className={styles.panelText}>Forgot your password? Contact your clinic administrator. This workspace does not send recovery email or SMS.</p>
+          </form> : phase === "enroll" ? <div className={styles.form}>
+            <div className={styles.formHead}>
+              <h2>Set up two-factor authentication</h2>
+              <p>Add the secret to your authenticator app, then confirm with a code.</p>
+            </div>
+
+            <div className={styles.codeGroup}>
+              <div className={styles.codeBlock}><span>Authenticator secret</span><code>{enrollment?.secret}</code></div>
+              <div className={styles.codeBlock}><span>Recovery codes</span><code>{enrollment?.recovery_codes.join("\n")}</code></div>
+            </div>
+
+            <form className={styles.form} onSubmit={submitMfa}>
+              <label className={`${styles.field} ${styles.full}`} htmlFor="code">
+                <span>First authenticator code</span>
+                <input className={styles.codeInput} id="code" inputMode="numeric" autoComplete="one-time-code" minLength={6} required value={code} onChange={(event) => setCode(event.target.value)} />
+              </label>
+              <button className={styles.submit} type="submit" disabled={busy}>{busy ? "Checking…" : "Verify and continue"} <span aria-hidden="true">→</span></button>
+            </form>
+          </div> : <form className={styles.form} onSubmit={submitMfa}>
+            <div className={styles.formHead}>
+              <h2>{recovery ? "Use a recovery code" : "Two-factor verification"}</h2>
+              <p>{recovery ? "Enter one unused recovery code to continue." : "Open your authenticator app and enter the current code."}</p>
+            </div>
+
+            <label className={`${styles.field} ${styles.full}`} htmlFor="code">
+              <span>{recovery ? "Recovery code" : "Authenticator code"}</span>
+              <input className={styles.codeInput} id="code" inputMode="numeric" autoComplete="one-time-code" minLength={recovery ? 8 : 6} required value={code} onChange={(event) => setCode(event.target.value)} />
+            </label>
+
+            <button className={styles.submit} type="submit" disabled={busy}>{busy ? "Checking…" : "Continue"} <span aria-hidden="true">→</span></button>
+            <button className={styles.switchButton} type="button" onClick={() => { setRecovery(!recovery); setCode(""); }}>{recovery ? "Use authenticator code" : "Use a recovery code"}</button>
+          </form>}
+
+          <p className={styles.panelFooter}><Link href="/">Return to carefully</Link></p>
+        </div>
+      </section>
+    </div>
+  </main>;
 }
