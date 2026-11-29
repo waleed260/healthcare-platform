@@ -169,11 +169,13 @@ export default function SignupRequests() {
       <div className="inv-stat"><p className="eyebrow">REJECTED</p><strong>{stats.rejected}</strong><small>declined</small></div>
     </div>}
 
-    <div className="inv-toolbar" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", margin: "14px 0" }}>
-      <div className="inv-tabs" role="tablist">
+    <div className="inv-toolbar admin-subtoolbar">
+      <div className="inv-tabs admin-subtabs" role="tablist">
         {STATUSES.map((s) => <button key={s} role="tab" aria-selected={statusFilter === s} onClick={() => setStatusFilter(s)}>{label(s)}</button>)}
       </div>
-      <input type="search" className="admin-search-input" placeholder="Search clinic, owner or email…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginLeft: "auto", minWidth: 220 }} />
+      <div className="inv-search">
+        <input type="search" className="admin-search-input" placeholder="Search clinic, owner or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
     </div>
 
     {error && <div className="workspace-alert" role="alert"><strong>{error}</strong><button className="ghost-button" onClick={() => void load()}>Try again <span>→</span></button></div>}
@@ -182,7 +184,7 @@ export default function SignupRequests() {
     {!loading && rows.length === 0 && <div className="inv-empty"><strong>No {statusFilter === "all" ? "" : statusFilter} requests</strong><span>New clinic signups appear here for review.</span></div>}
 
     {!loading && rows.length > 0 && <div className="inv-list">
-      {rows.map((row) => <article className="inv-row" key={row.id} style={{ cursor: "pointer" }} onClick={() => void openDetail(row)}>
+      {rows.map((row) => <article className="inv-row is-clickable" key={row.id} onClick={() => void openDetail(row)}>
         <div className="inv-mark">{row.clinic_name.slice(0, 2).toUpperCase()}</div>
         <div className="inv-main">
           <div className="inv-title"><h3>{row.clinic_name}</h3></div>
@@ -204,7 +206,7 @@ export default function SignupRequests() {
       {!detail ? <p className="muted-mono">Loading…</p> : <div className="admin-drawer-body">
         <dl className="admin-facts">
           <div><dt>Owner</dt><dd>{detail.owner_name}</dd></div>
-          <div><dt>Status</dt><dd><span className={`pipeline-status ${badge(detail.status)}`}>{detail.status.toUpperCase()}</span></dd></div>
+          <div><dt>Status</dt><dd><span className={`pipeline-status admin-drawer-status ${badge(detail.status)}`}>{detail.status.toUpperCase()}</span></dd></div>
           <div><dt>Email</dt><dd>{detail.email}</dd></div>
           <div><dt>Contact</dt><dd>{detail.contact_number ?? "—"}</dd></div>
           <div><dt>Clinic type</dt><dd>{detail.clinic_type ?? "—"}</dd></div>

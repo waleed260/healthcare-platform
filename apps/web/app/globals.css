@@ -1336,7 +1336,9 @@ legend{font-size:var(--text-xs)}
 /* Admin page */
 .admin-metrics-hero{margin-bottom:20px}
 .admin-tab-bar{margin-bottom:16px}
-.admin-search-input{max-width:220px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;font-size:.85rem;background:var(--cream)}
+.admin-search-input{width:100%;max-width:none;box-sizing:border-box;height:40px;padding:0 13px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:13px 'DM Sans',sans-serif}
+.admin-search-input::placeholder{color:#8b9a93}
+.admin-search-input:focus{outline:none;border-color:var(--leaf);box-shadow:0 0 0 3px rgba(39,76,66,.12)}
 .admin-clinic-row{cursor:pointer}
 .admin-audit-icon{font-size:.7rem}
 .admin-plan-limits{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
@@ -1351,7 +1353,7 @@ legend{font-size:var(--text-xs)}
 .admin-facts dt{color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:.08em;text-transform:uppercase}
 .admin-facts dd{margin:0;color:var(--ink);font:13px/1.45 'DM Sans',sans-serif;overflow-wrap:anywhere}
 .admin-facts dd.admin-fact-mono{font:11px/1.45 'DM Mono',monospace;color:var(--muted)}
-.admin-facts .pipeline-status{font-size:9px}
+.admin-facts .pipeline-status{font-size:10px;padding:4px 9px;border-radius:999px}
 .admin-drawer-panel{display:grid;gap:12px;padding:18px;border:1px solid var(--line);border-radius:10px;background:var(--cream)}
 .admin-drawer-panel h3{display:flex;align-items:baseline;gap:8px;margin:0;color:var(--ink);font:500 20px/1.1 Fraunces,serif}
 .admin-drawer-panel h3 span{color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:.08em;text-transform:uppercase}
@@ -2143,16 +2145,84 @@ legend{font-size:var(--text-xs)}
 }
 
 /* ── Admin console: workspace layout ───────────────────────────────── */
-.admin-page .inv-tabs{margin-bottom:18px}
-.admin-page .inv-panel .surface-card-heading{flex-wrap:wrap}
-.admin-page .inv-panel .surface-card-heading .inv-search{flex:1 1 240px;max-width:300px;margin-left:auto}
-.admin-page .inv-search .admin-search-input{width:100%;max-width:none;box-sizing:border-box;height:40px;padding:0 14px;border-radius:9px}
+.admin-page .platform-owner-header{align-items:center;gap:24px;padding:24px 26px;border:1px solid var(--line);border-left:3px solid var(--leaf);border-radius:16px;background:linear-gradient(120deg,#f2f5ef,#fff 72%)}
+.admin-page .workspace-page-header h1{max-width:none;margin:8px 0 10px;font:500 clamp(30px,3.2vw,44px)/1.05 Fraunces,serif;letter-spacing:-.045em}
+.admin-page .workspace-page-intro{max-width:62ch;font-size:13.5px;line-height:1.6}
+.admin-page .platform-owner-header .header-actions{align-items:center;gap:10px}
+.admin-page .platform-owner-header .button{height:40px;padding:0 15px;border-radius:9px;gap:10px;font-size:13px}
+.admin-page .platform-owner-badge{height:32px;padding:0 13px;border-radius:999px}
+
+/* Tab bar: one scrollable row, evenly sized pills, counts as badges. */
+.admin-page .inv-tabs{display:flex;flex-wrap:nowrap;gap:2px;margin:0 0 20px;padding:5px;border-radius:12px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.admin-page .inv-tabs::-webkit-scrollbar{display:none}
+.admin-page .inv-tabs button{flex:0 0 auto;height:38px;padding:0 13px;gap:8px;border-radius:9px;font:11.5px/1 'DM Mono',monospace;letter-spacing:.05em}
+.admin-page .inv-tabs button b{display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:20px;padding:0 6px;border-radius:6px;background:rgba(39,76,66,.10);font:10.5px/1 'DM Mono',monospace;letter-spacing:0}
+.admin-page .inv-tabs button[aria-selected="true"] b{background:rgba(255,255,255,.24)}
+
+/* Stat tiles */
+.admin-page .inv-stat{padding:16px 18px;border-radius:12px;gap:6px}
+.admin-page .inv-stat strong{font:500 clamp(26px,2.4vw,31px)/1 Fraunces,serif}
+.admin-page .inv-stat small{font-size:12px}
+.admin-page .admin-metrics-hero{margin-bottom:18px}
+
+/* Panels and their headings */
+.admin-page .inv-panel{padding:20px 22px}
+.admin-page .inv-panel .surface-card-heading{align-items:center;gap:12px 20px;margin:0 0 16px;padding:0 0 14px}
+.admin-page .inv-panel .surface-card-heading>div{min-width:0}
+.admin-page .inv-panel .surface-card-heading h2{font:500 21px/1.15 Fraunces,serif}
+.admin-page .inv-panel .surface-card-heading .button{flex:0 0 auto;height:38px;padding:0 14px;border-radius:9px;font-size:12.5px;gap:10px}
+.admin-page .inv-panel .surface-card-heading .button span{font-size:13px}
+.admin-page .inv-count{height:24px;border-radius:999px}
+
+/* Search controls */
+.admin-page .inv-search{flex:1 1 240px;max-width:320px;margin-left:auto}
+.admin-page .inv-search .admin-search-input{width:100%;max-width:none;height:38px;padding:0 13px;border-radius:9px;font-size:12.5px}
+
+/* Rows */
+.admin-page .inv-row{padding:13px 15px;border-radius:12px;gap:14px}
+.admin-page .inv-mark{border-radius:10px}
+.admin-page .inv-title h3{font:500 14.5px/1.35 'DM Sans',sans-serif}
+.admin-page .inv-tags{gap:5px;margin-top:6px}
+.admin-page .inv-tag{padding:3px 8px;font:10.5px/1.5 'DM Mono',monospace}
+.admin-page .inv-list .inv-sub{display:block;margin-top:5px;color:var(--muted);font:11.5px/1.5 'DM Mono',monospace;overflow-wrap:anywhere}
+.admin-page .inv-row .pipeline-status{padding:4px 9px;border-radius:999px;font-size:10px}
 .admin-page .inv-row-end{justify-self:end;min-width:0}
-.admin-page .inv-list .inv-sub{display:block;margin-top:4px;color:var(--muted);font:11px/1.5 'DM Mono',monospace;overflow-wrap:anywhere}
+.admin-page .admin-row-note{margin:5px 0 0;color:var(--ink);font:12.5px/1.5 'DM Sans',sans-serif;overflow-wrap:anywhere}
+.admin-page .inv-empty{padding:28px 20px}
+
+/* Drawer factsheet, stat grid and announcement fields */
+.admin-drawer-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.admin-drawer-stats .inv-stat{padding:13px 14px;gap:5px;border-radius:10px}
+.admin-drawer-stats .inv-stat .eyebrow{font-size:9px;letter-spacing:.1em}
+.admin-drawer-stats .inv-stat strong{font:500 25px/1 Fraunces,serif}
+.admin-drawer-stats .inv-stat small{font-size:11px;line-height:1.4}
+.admin-page .admin-field-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(150px,.7fr);gap:14px 16px;min-width:0}
+.admin-page .admin-field-wide{grid-column:1/-1}
+
+/* Signup sub-toolbar (status filters + search) */
+.admin-subtoolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0 16px}
+.admin-subtabs{margin:0!important;flex:0 1 auto}
+.admin-page .admin-subtabs button{height:34px;padding:0 12px;font:11px/1 'DM Mono',monospace}
+.admin-subtoolbar .inv-search{flex:1 1 240px;max-width:300px;margin-left:auto}
+
 .admin-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;min-width:0}
 @media(max-width:1000px){.admin-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){
-  .admin-page .inv-panel .surface-card-heading .inv-search{flex:0 0 auto;max-width:none;width:100%;margin-left:0}
-  .admin-page .inv-row-end{justify-self:start}
+  .admin-page .inv-tabs{flex-wrap:wrap;overflow:visible}
+  .admin-page .admin-metrics-hero{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .admin-page .admin-metrics-hero>.inv-stat:first-child{grid-column:1/-1}
+  .admin-page .platform-owner-header{padding:20px;gap:16px}
+  .admin-page .inv-panel{padding:18px 16px}
+  .admin-page .inv-panel .surface-card-heading{flex-direction:column;align-items:stretch}
+  .admin-page .inv-panel .surface-card-heading .button,
+  .admin-page .inv-panel .surface-card-heading .inv-count{align-self:flex-start}
+  .admin-page .inv-search,.admin-subtoolbar .inv-search{flex:1 1 100%;max-width:none;width:100%;margin-left:0}
+  .admin-page .inv-row-end{justify-self:end}
+  .admin-page .admin-field-grid{grid-template-columns:minmax(0,1fr)}
 }
-@media(max-width:560px){.admin-stat-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){
+  .admin-page .inv-tabs button{height:34px;padding:0 11px;font:10.5px/1 'DM Mono',monospace}
+  .admin-page .inv-stat{padding:14px}
+  .admin-page .inv-stat strong{font-size:24px}
+  .admin-page .inv-row{gap:12px}
+}

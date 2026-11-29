@@ -213,9 +213,9 @@ export default function AdminPage() {
       </div>}
 
       {/* Tab bar */}
-      <div className="inv-tabs" role="tablist">
+      <div className="inv-tabs admin-console-tabs" role="tablist">
         {tabs.map((t) => <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}>
-          {t.label}{t.count !== undefined ? ` (${t.count})` : ""}
+          <span>{t.label}</span>{t.count !== undefined && <b>{t.count}</b>}
         </button>)}
       </div>
 
@@ -229,7 +229,7 @@ export default function AdminPage() {
         </div>
         {filteredClinics.length === 0 ? <div className="inv-empty"><strong>{search ? "No matching clinics" : "No clinics registered"}</strong><span>Tenants appear here after onboarding.</span></div>
           : <div className="inv-list">
-            {filteredClinics.map((clinic) => <article className="inv-row admin-clinic-row" key={clinic.id} onClick={() => setClinicDrawer(clinic)}>
+            {filteredClinics.map((clinic) => <article className="inv-row is-clickable admin-clinic-row" key={clinic.id} onClick={() => setClinicDrawer(clinic)}>
               <div className="inv-mark">{clinic.name.slice(0, 2).toUpperCase()}</div>
               <div className="inv-main">
                 <div className="inv-title"><h3>{clinic.name}</h3></div>
@@ -307,7 +307,7 @@ export default function AdminPage() {
                 <div className="inv-mark">{active ? "●" : "○"}</div>
                 <div className="inv-main">
                   <div className="inv-title"><h3>Clinic {item.clinic_id.slice(0, 8)}…</h3></div>
-                  <p className="inv-sub" style={{ margin: "4px 0 0" }}>{item.reason}</p>
+                  <p className="admin-row-note">{item.reason}</p>
                   <small className="inv-sub">{date(item.starts_at)} → {date(item.expires_at)}{revoked ? ` · Revoked ${date(item.revoked_at!)}` : ""}</small>
                 </div>
                 <div className="inv-row-end">
@@ -384,16 +384,16 @@ export default function AdminPage() {
             <div><p className="eyebrow">NEW ANNOUNCEMENT</p><h3>Broadcast to every clinic.</h3><p>Announcements appear in the platform notice feed.</p></div>
           </div>
           <div className="inv-form-body">
-            <div className="form-grid">
-              <label>Title<input required value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="What should users know?" /></label>
-              <label>Severity
+            <div className="admin-field-grid">
+              <label className="admin-field"><span>Title</span><input required value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="What should users know?" /></label>
+              <label className="admin-field"><span>Severity</span>
                 <select value={annSeverity} onChange={(e) => setAnnSeverity(e.target.value)}>
                   <option value="info">Info</option>
                   <option value="warning">Warning</option>
                   <option value="critical">Critical</option>
                 </select>
               </label>
-              <label className="field-wide">Body<textarea required value={annBody} onChange={(e) => setAnnBody(e.target.value)} rows={3} placeholder="Details about the announcement" /></label>
+              <label className="admin-field admin-field-wide"><span>Body</span><textarea required value={annBody} onChange={(e) => setAnnBody(e.target.value)} rows={4} placeholder="Details about the announcement" /></label>
             </div>
           </div>
           <div className="inv-form-foot">
@@ -426,36 +426,41 @@ export default function AdminPage() {
       {/* Clinic detail drawer */}
       <Drawer open={!!clinicDrawer} onClose={() => setClinicDrawer(null)} title={clinicDrawer?.name ?? ""} subtitle={clinicDrawer?.slug}>
         {clinicDrawer && <div className="admin-drawer-body">
-          <div className="form-grid">
-            <label>Status
-              <span className={`pipeline-status admin-drawer-status ${clinicDrawer.status === "active" ? "status-paid" : "status-void"}`}>{clinicDrawer.status.toUpperCase()}</span>
-            </label>
-            <label>Timezone<input readOnly value={clinicDrawer.timezone} /></label>
-            <label>Locale<input readOnly value={clinicDrawer.locale} /></label>
-            <label>Plan<input readOnly value={clinicDrawer.plan_name ?? "No plan"} /></label>
-            <label>Subscription<input readOnly value={clinicDrawer.subscription_status ? label(clinicDrawer.subscription_status) : "None"} /></label>
-            {clinicDrawer.renewal_at && <label>Renewal<input readOnly value={date(clinicDrawer.renewal_at)} /></label>}
-            <label>Version<input readOnly value={String(clinicDrawer.version)} /></label>
-            <label>Created<input readOnly value={date(clinicDrawer.created_at)} /></label>
-            <label>Updated<input readOnly value={date(clinicDrawer.updated_at)} /></label>
-          </div>
+          <dl className="admin-facts">
+            <div><dt>Status</dt><dd><span className={`pipeline-status admin-drawer-status ${clinicDrawer.status === "active" ? "status-paid" : "status-void"}`}>{clinicDrawer.status.toUpperCase()}</span></dd></div>
+            <div><dt>Plan</dt><dd>{clinicDrawer.plan_name ?? "No plan"}</dd></div>
+            <div><dt>Subscription</dt><dd>{clinicDrawer.subscription_status ? label(clinicDrawer.subscription_status) : "None"}</dd></div>
+            {clinicDrawer.renewal_at && <div><dt>Renewal</dt><dd>{date(clinicDrawer.renewal_at)}</dd></div>}
+            <div><dt>Timezone</dt><dd>{clinicDrawer.timezone}</dd></div>
+            <div><dt>Locale</dt><dd>{clinicDrawer.locale}</dd></div>
+            <div><dt>Created</dt><dd>{date(clinicDrawer.created_at)}</dd></div>
+            <div><dt>Updated</dt><dd>{date(clinicDrawer.updated_at)}</dd></div>
+            <div><dt>Version</dt><dd className="admin-fact-mono">v{clinicDrawer.version}</dd></div>
+            <div><dt>Clinic ID</dt><dd className="admin-fact-mono">{clinicDrawer.id}</dd></div>
+          </dl>
           <div className="admin-drawer-overview">
             <p className="eyebrow">PLATFORM OVERVIEW · ACCOUNTS &amp; ACTIVITY</p>
             {!clinicOverview ? <small className="muted-mono">Loading usage…</small> : <>
-              <div className="inv-stats admin-stat-grid">
+              <div className="admin-drawer-stats">
                 <div className="inv-stat"><p className="eyebrow">ACTIVE USERS</p><strong>{clinicOverview.accounts.active_users}</strong><small>of {clinicOverview.accounts.total_users} total</small></div>
                 <div className="inv-stat"><p className="eyebrow">APPOINTMENTS / 30D</p><strong>{clinicOverview.activity.appointments_30d}</strong><small>{clinicOverview.activity.appointments_total} total</small></div>
-                <div className="inv-stat"><p className="eyebrow">APPOINTMENTS TOTAL</p><strong>{clinicOverview.activity.appointments_total}</strong><small>all time</small></div>
                 <div className="inv-stat"><p className="eyebrow">PATIENTS</p><strong>{clinicOverview.activity.patients_total}</strong><small>registered</small></div>
+                <div className="inv-stat"><p className="eyebrow">ALL TIME</p><strong>{clinicOverview.activity.appointments_total}</strong><small>appointments</small></div>
               </div>
               <p className="muted-mono">{clinicOverview.accounts.last_login_at ? `Last login ${date(clinicOverview.accounts.last_login_at)}` : "No logins yet"} · {clinicOverview.modules.length ? `Modules: ${clinicOverview.modules.map(label).join(", ")}` : "No specialty modules enabled"}</p>
             </>}
           </div>
-          <div className="form-actions">
-            {clinicDrawer.status === "active"
-              ? <button className="button button-danger" disabled={busy} onClick={() => void clinicLifecycle(clinicDrawer, "suspend")}>Suspend clinic</button>
-              : <button className="button button-primary" disabled={busy} onClick={() => void clinicLifecycle(clinicDrawer, "reactivate")}>Reactivate clinic</button>}
-          </div>
+          {clinicDrawer.status === "active"
+            ? <section className="admin-drawer-panel admin-drawer-panel-danger">
+                <h3>Suspend clinic <span>revokes access</span></h3>
+                <p className="admin-hint">Every active session is revoked and booking tokens are invalidated. The tenant keeps its data and can be reactivated later.</p>
+                <button className="button button-danger admin-drawer-cta" disabled={busy} onClick={() => void clinicLifecycle(clinicDrawer, "suspend")}>Suspend clinic</button>
+              </section>
+            : <section className="admin-drawer-panel admin-drawer-panel-good">
+                <h3>Reactivate clinic <span>restores access</span></h3>
+                <p className="admin-hint">Users can sign in again immediately. Suspension reasons and history are kept.</p>
+                <button className="button button-primary admin-drawer-cta" disabled={busy} onClick={() => void clinicLifecycle(clinicDrawer, "reactivate")}>Reactivate clinic</button>
+              </section>}
         </div>}
       </Drawer>
     </>}
