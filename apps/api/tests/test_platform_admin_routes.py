@@ -6,7 +6,7 @@ import pytest
 from fastapi import Response
 
 from app.modules.governance import admin_routes
-from app.modules.governance.schemas import ClinicLifecycleUpdate
+from app.modules.governance.schemas import AnnouncementUpdate, ClinicLifecycleUpdate, PlanUpdate, PlatformClinicUpdate
 from app.modules.governance.schemas import PlatformSupportAccessCreate
 
 
@@ -42,6 +42,112 @@ def test_platform_lifecycle_suspend_revokes_sessions_tokens_and_audits_reason(mo
     assert audited["entity_id"] == clinic_id
     assert audited["metadata"]["reason"] == "Suspicious activity review"
     assert db.commit.called
+
+
+def test_platform_clinic_archive_marks_archived_and_revokes_access(monkeypatch) -> None:
+    clinic_id, actor_id = uuid4(), uuid4()
+    row = {"id": clinic_id, "name": "Synthetic clinic", "slug": "synthetic", "status": "suspended", "archived_at": None, "version": 5, "updated_at": None}
+    db = Mock()
+    db.execute.side_effect = [
+        Mock(mappings=lambda: Mock(one_or_none=lambda: row)),
+        Mock(),
+        Mock(),
+    ]
+    audited = {}
+    monkeypatch.setattr(admin_routes, "_write", lambda db, request, token, csrf: {"user_id": actor_id})
+    monkeypatch.setattr(admin_routes, "record_event", lambda db, **kwargs: audited.update(kwargs))
+
+    admin_routes.clinic_lifecycle(
+        clinic_id,
+        ClinicLifecycleUpdate(action="archive", reason="Client contract cancelled", expected_version=4),
+        _request(),
+        db,
+        "session-token",
+        "csrf-token",
+    )
+
+    assert audited["action"] == "admin.clinic.archive"
+    assert audited["metadata"]["archived"] is True
+    # sessions and booking tokens are both revoked
+    assert db.execute.call_count == 3
+
+
+def test_platform_clinic_update_audits_and_returns_new_version(monkeypatch) -> None:
+    clinic_id, actor_id = uuid4(), uuid4()
+    row = {"id": clinic_id, "name": "Renamed clinic", "slug": "synthetic", "status": "active", "timezone": "Asia/Karachi", "locale": "en", "version": 3, "created_at": None, "updated_at": None, "archived_at": None}
+    db = Mock()
+    db.execute.return_value = Mock(mappings=lambda: Mock(one_or_none=lambda: row))
+    audited = {}
+    monkeypatch.setattr(admin_routes, "_write", lambda db, request, token, csrf: {"user_id": actor_id})
+    monkeypatch.setattr(admin_routes, "record_event", lambda db, **kwargs: audited.update(kwargs))
+
+    result = admin_routes.clinic_update(
+        clinic_id,
+        PlatformClinicUpdate(name="Renamed clinic", timezone="Asia/Karachi", locale="en", expected_version=2),
+        _request(),
+        db,
+        "session-token",
+        "csrf-token",
+    )
+
+    assert result["data"]["name"] == "Renamed clinic"
+    assert result["data"]["version"] == 3
+    assert audited["action"] == "admin.clinic.update"
+    assert audited["metadata"]["fields"] == ["name", "timezone", "locale"]
+
+
+def test_platform_plan_delete_refuses_a_subscribed_plan(monkeypatch) -> None:
+    db = Mock()
+    db.execute.return_value = Mock(scalar_one=lambda: 2)
+    monkeypatch.setattr(admin_routes, "_write", lambda db, request, token, csrf: {"user_id": uuid4()})
+
+    with pytest.raises(Exception) as error:
+        admin_routes.plan_delete(uuid4(), _request(), db, "session-token", "csrf-token")
+
+    assert getattr(error.value, "status_code", None) == 409
+    assert db.commit.called is False
+
+
+def test_platform_plan_update_renames_and_deactivates(monkeypatch) -> None:
+    plan_id = uuid4()
+    row = {"id": plan_id, "code": "clinic", "name": "Clinic Plus", "active": False, "created_at": None}
+    db = Mock()
+    db.execute.return_value = Mock(mappings=lambda: Mock(one_or_none=lambda: row))
+    audited = {}
+    monkeypatch.setattr(admin_routes, "_write", lambda db, request, token, csrf: {"user_id": uuid4()})
+    monkeypatch.setattr(admin_routes, "record_event", lambda db, **kwargs: audited.update(kwargs))
+
+    result = admin_routes.plan_update(plan_id, PlanUpdate(name="Clinic Plus", active=False), _request(), db, "session-token", "csrf-token")
+
+    assert result["data"]["active"] is False
+    assert audited["action"] == "admin.plan.update"
+
+
+def test_platform_announcement_delete_returns_not_found(monkeypatch) -> None:
+    db = Mock()
+    db.execute.return_value = Mock(mappings=lambda: Mock(one_or_none=lambda: None))
+    monkeypatch.setattr(admin_routes, "_write", lambda db, request, token, csrf: {"user_id": uuid4()})
+
+    with pytest.raises(Exception) as error:
+        admin_routes.announcement_delete(uuid4(), _request(), db, "session-token", "csrf-token")
+
+    assert getattr(error.value, "status_code", None) == 404
+
+
+def test_platform_announcement_update_rejects_a_bad_expiry(monkeypatch) -> None:
+    db = Mock()
+    monkeypatch.setattr(admin_routes, "_write", lambda db, request, token, csrf: {"user_id": uuid4()})
+    with pytest.raises(Exception) as error:
+        admin_routes.announcement_update(
+            uuid4(),
+            AnnouncementUpdate(title="Maintenance", body="Scheduled work", severity="info", ends_at="not-a-date"),
+            _request(),
+            db,
+            "session-token",
+            "csrf-token",
+        )
+
+    assert getattr(error.value, "status_code", None) == 400
 
 
 def test_platform_guard_rejects_non_admin_clinic_session(monkeypatch) -> None:

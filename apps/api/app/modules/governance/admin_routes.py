@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.db.tenant import set_platform_context, set_tenant_context
 from app.modules.audit.service import record_event
-from app.modules.governance.schemas import AnnouncementCreate, ClinicCreate, ClinicLifecycleUpdate, PlanCreate, PlanLimitUpdate, PlatformSupportAccessCreate, RetentionPolicyAssign, RetentionPolicyCreate, TenantIsolationCheck
+from app.modules.governance.schemas import AnnouncementCreate, AnnouncementUpdate, ClinicCreate, ClinicLifecycleUpdate, PlanCreate, PlanLimitUpdate, PlanUpdate, PlatformClinicUpdate, PlatformSupportAccessCreate, RetentionPolicyAssign, RetentionPolicyCreate, TenantIsolationCheck
 from app.modules.governance.service import ClinicCreateError, create_clinic_and_owner_invitation
 from app.modules.identity.routes import _error, _session_or_401, _set_session_cookies, _validate_origin
 from app.modules.identity.service import SessionError, rotate_session, verify_csrf
@@ -325,6 +325,38 @@ def plan_limit_update(plan_id: UUID, feature_code: str, payload: PlanLimitUpdate
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
 
 
+@router.patch("/plans/{plan_id}")
+def plan_update(plan_id: UUID, payload: PlanUpdate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write(db, request, session_token, csrf_token)
+    row = db.execute(text("""
+        UPDATE plans SET name = :name, active = :active
+        WHERE id = :plan_id
+        RETURNING id, code, name, active, created_at
+    """), {"plan_id": plan_id, "name": payload.name.strip(), "active": payload.active}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Plan not found.", status.HTTP_404_NOT_FOUND)
+    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action="admin.plan.update", entity_type="plan", entity_id=plan_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"active": payload.active})
+    db.commit()
+    return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+@router.delete("/plans/{plan_id}")
+def plan_delete(plan_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write(db, request, session_token, csrf_token)
+    # clinic_subscriptions.plan_id is ON DELETE RESTRICT: a plan still attached to any
+    # subscription (including cancelled ones, which remain as billing history) cannot be
+    # removed. Callers deactivate it instead, so no subscription ever loses its plan.
+    in_use = int(db.execute(text("SELECT count(*) FROM clinic_subscriptions WHERE plan_id = :plan_id"), {"plan_id": plan_id}).scalar_one())
+    if in_use:
+        raise _error("PLAN_IN_USE", f"{in_use} clinic subscription(s) still reference this plan. Deactivate it instead.", status.HTTP_409_CONFLICT)
+    row = db.execute(text("DELETE FROM plans WHERE id = :plan_id RETURNING id, code"), {"plan_id": plan_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Plan not found.", status.HTTP_404_NOT_FOUND)
+    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action="admin.plan.delete", entity_type="plan", entity_id=plan_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"code": row["code"]})
+    db.commit()
+    return {"data": {"id": row["id"], "code": row["code"], "deleted": True}, "meta": {"request_id": request.state.request_id}}
+
+
 @router.get("/retention-policies")
 def retention_policy_list(request: Request, cursor: str | None = Query(default=None, max_length=512), limit: int = Query(default=50, ge=1, le=100), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
     _platform(db, session_token)
@@ -421,19 +453,49 @@ def announcements_list(request: Request, cursor: str | None = Query(default=None
     return {"data": [dict(row) for row in rows], "meta": {"request_id": request.state.request_id, "next_cursor": next_cursor, "limit": limit}}
 
 
+def _announcement_ends_at(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise _error("INVALID_INPUT", "ends_at must be an RFC 3339 timestamp.", status.HTTP_400_BAD_REQUEST) from exc
+
+
 @router.post("/announcements", status_code=status.HTTP_201_CREATED)
 def announcement_create(payload: AnnouncementCreate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
     session = _write(db, request, session_token, csrf_token)
-    ends_at = None
-    if payload.ends_at:
-        try:
-            ends_at = datetime.fromisoformat(payload.ends_at.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise _error("INVALID_INPUT", "ends_at must be an RFC 3339 timestamp.", status.HTTP_400_BAD_REQUEST) from exc
-    row = db.execute(text("INSERT INTO system_announcements (title, body, severity, ends_at) VALUES (:title, :body, :severity, :ends_at) RETURNING id, title, body, severity, starts_at, ends_at, created_at"), {"title": payload.title.strip(), "body": payload.body.strip(), "severity": payload.severity, "ends_at": ends_at}).mappings().one()
+    row = db.execute(text("INSERT INTO system_announcements (title, body, severity, ends_at) VALUES (:title, :body, :severity, :ends_at) RETURNING id, title, body, severity, starts_at, ends_at, created_at"), {"title": payload.title.strip(), "body": payload.body.strip(), "severity": payload.severity, "ends_at": _announcement_ends_at(payload.ends_at)}).mappings().one()
     record_event(db, clinic_id=None, actor_user_id=session["user_id"], action="admin.announcement.create", entity_type="system_announcement", entity_id=row["id"], outcome="success", request_id=UUID(request.state.request_id), metadata={"severity": payload.severity})
     db.commit()
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+@router.patch("/announcements/{announcement_id}")
+def announcement_update(announcement_id: UUID, payload: AnnouncementUpdate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write(db, request, session_token, csrf_token)
+    row = db.execute(text("""
+        UPDATE system_announcements
+        SET title = :title, body = :body, severity = :severity, ends_at = :ends_at
+        WHERE id = :id
+        RETURNING id, title, body, severity, starts_at, ends_at, created_at
+    """), {"id": announcement_id, "title": payload.title.strip(), "body": payload.body.strip(), "severity": payload.severity, "ends_at": _announcement_ends_at(payload.ends_at)}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Announcement not found.", status.HTTP_404_NOT_FOUND)
+    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action="admin.announcement.update", entity_type="system_announcement", entity_id=announcement_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"severity": payload.severity})
+    db.commit()
+    return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+@router.delete("/announcements/{announcement_id}")
+def announcement_delete(announcement_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write(db, request, session_token, csrf_token)
+    row = db.execute(text("DELETE FROM system_announcements WHERE id = :id RETURNING id, title, severity"), {"id": announcement_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Announcement not found.", status.HTTP_404_NOT_FOUND)
+    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action="admin.announcement.delete", entity_type="system_announcement", entity_id=announcement_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"severity": row["severity"]})
+    db.commit()
+    return {"data": {"id": row["id"], "deleted": True}, "meta": {"request_id": request.state.request_id}}
 
 
 @router.post("/clinics", status_code=status.HTTP_201_CREATED)
@@ -453,7 +515,7 @@ def clinic_create(payload: ClinicCreate, request: Request, db: Session = Depends
 
 
 @router.get("/clinics")
-def clinics_list(request: Request, cursor: str | None = Query(default=None, max_length=512), limit: int = Query(default=50, ge=1, le=100), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
+def clinics_list(request: Request, cursor: str | None = Query(default=None, max_length=512), limit: int = Query(default=50, ge=1, le=100), archived: bool = Query(default=False), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
     _platform(db, session_token)
     cursor_values = decode_cursor(cursor, "admin-clinics") if cursor else None
     if cursor and cursor_values is None:
@@ -469,6 +531,7 @@ def clinics_list(request: Request, cursor: str | None = Query(default=None, max_
     # its platform-read RLS policy; the lateral picks the latest subscription.
     rows = db.execute(text("""
         SELECT c.id, c.name, c.slug, c.status, c.timezone, c.locale, c.version, c.created_at, c.updated_at,
+               c.archived_at,
                sub.status AS subscription_status, sub.renewal_at, sub.ends_at AS subscription_ends_at,
                sub.plan_name, sub.plan_code
         FROM clinics c
@@ -480,10 +543,11 @@ def clinics_list(request: Request, cursor: str | None = Query(default=None, max_
             ORDER BY s.starts_at DESC, s.created_at DESC
             LIMIT 1
         ) sub ON true
-        WHERE (:after_created_at IS NULL OR c.created_at < :after_created_at OR (c.created_at = :after_created_at AND c.id < :after_id))
+        WHERE ((:archived = false AND c.archived_at IS NULL) OR (:archived = true AND c.archived_at IS NOT NULL))
+          AND (:after_created_at IS NULL OR c.created_at < :after_created_at OR (c.created_at = :after_created_at AND c.id < :after_id))
         ORDER BY c.created_at DESC, c.id DESC
         LIMIT :page_size
-    """), {"after_created_at": after_created_at, "after_id": after_id, "page_size": limit + 1}).mappings().all()
+    """), {"after_created_at": after_created_at, "after_id": after_id, "page_size": limit + 1, "archived": archived}).mappings().all()
     has_next = len(rows) > limit
     rows = rows[:limit]
     next_cursor = encode_cursor("admin-clinics", {"created_at": rows[-1]["created_at"].isoformat(), "id": str(rows[-1]["id"])}) if has_next and rows else None
@@ -534,28 +598,51 @@ def clinic_overview(clinic_id: UUID, request: Request, db: Session = Depends(get
     }, "meta": {"request_id": request.state.request_id}}
 
 
+@router.patch("/clinics/{clinic_id}")
+def clinic_update(clinic_id: UUID, payload: PlatformClinicUpdate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Edit a tenant's display identity. Slug stays immutable: it is the public website
+    address, so changing it silently would break every shared link."""
+    session = _write(db, request, session_token, csrf_token)
+    row = db.execute(text("""
+        UPDATE clinics
+        SET name = :name, timezone = :timezone, locale = :locale,
+            version = version + 1, updated_at = now()
+        WHERE id = :clinic_id AND version = :expected_version
+        RETURNING id, name, slug, status, timezone, locale, version, created_at, updated_at, archived_at
+    """), {"clinic_id": clinic_id, "name": payload.name.strip(), "timezone": payload.timezone.strip(), "locale": payload.locale.strip(), "expected_version": payload.expected_version}).mappings().one_or_none()
+    if row is None:
+        existing = db.execute(text("SELECT id FROM clinics WHERE id = :clinic_id"), {"clinic_id": clinic_id}).scalar_one_or_none()
+        if existing is None:
+            raise _error("NOT_FOUND", "Clinic not found.", status.HTTP_404_NOT_FOUND)
+        raise _error("VERSION_CONFLICT", "The clinic changed before this edit.", status.HTTP_409_CONFLICT)
+    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action="admin.clinic.update", entity_type="clinic", entity_id=clinic_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"fields": ["name", "timezone", "locale"]})
+    db.commit()
+    return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
 @router.post("/clinics/{clinic_id}/lifecycle")
 def clinic_lifecycle(clinic_id: UUID, payload: ClinicLifecycleUpdate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
     session = _write(db, request, session_token, csrf_token)
-    target_status = "suspended" if payload.action == "suspend" else "active"
+    archiving = payload.action == "archive"
+    target_status = "suspended" if payload.action in ("suspend", "archive") else "active"
     row = db.execute(text("""
         UPDATE clinics
         SET status = :status,
-            archived_at = NULL,
+            archived_at = CASE WHEN :archiving THEN now() ELSE NULL END,
             version = version + 1,
             updated_at = now()
         WHERE id = :clinic_id AND version = :expected_version
         RETURNING id, name, slug, status, archived_at, version, updated_at
-    """), {"clinic_id": clinic_id, "status": target_status, "expected_version": payload.expected_version}).mappings().one_or_none()
+    """), {"clinic_id": clinic_id, "status": target_status, "expected_version": payload.expected_version, "archiving": archiving}).mappings().one_or_none()
     if row is None:
         existing = db.execute(text("SELECT id FROM clinics WHERE id = :clinic_id"), {"clinic_id": clinic_id}).scalar_one_or_none()
         if existing is None:
             raise _error("NOT_FOUND", "Clinic not found.", status.HTTP_404_NOT_FOUND)
         raise _error("VERSION_CONFLICT", "The clinic changed before this lifecycle command.", status.HTTP_409_CONFLICT)
-    if payload.action == "suspend":
+    if payload.action in ("suspend", "archive"):
         db.execute(text("UPDATE sessions SET revoked_at = now() WHERE user_id IN (SELECT id FROM users WHERE clinic_id = :clinic_id) AND revoked_at IS NULL"), {"clinic_id": clinic_id})
         db.execute(text("UPDATE booking_management_tokens SET revoked_at = now() WHERE clinic_id = :clinic_id AND revoked_at IS NULL"), {"clinic_id": clinic_id})
-    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action=f"admin.clinic.{payload.action}", entity_type="clinic", entity_id=clinic_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"reason": payload.reason.strip(), "status": target_status})
+    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action=f"admin.clinic.{payload.action}", entity_type="clinic", entity_id=clinic_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"reason": payload.reason.strip(), "status": target_status, "archived": archiving})
     db.commit()
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
 

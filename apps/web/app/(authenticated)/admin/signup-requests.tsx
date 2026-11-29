@@ -1,8 +1,9 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, errorMessage, label, post, writeHeaders } from "../_lib/client";
+import { api, del, errorMessage, label, post, writeHeaders } from "../_lib/client";
 import Drawer from "../_lib/drawer";
+import { useConfirm } from "../_lib/confirm";
 import { useToast } from "../_lib/toast";
 
 type Stats = { total: number; pending: number; approved: number; rejected: number; recent_7d: number };
@@ -55,6 +56,7 @@ export default function SignupRequests() {
   const [result, setResult] = useState<ActionResult>(null);
 
   const toast = useToast();
+  const confirm = useConfirm();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -145,6 +147,23 @@ export default function SignupRequests() {
       await refresh(detail.id);
     } catch (reason) {
       toast.error(errorMessage(reason, "The invitation could not be re-sent."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeRequest() {
+    if (!detail) return;
+    const ok = await confirm({ title: `Delete “${detail.clinic_name}”?`, message: "The request leaves the review queue for good. The approve/reject decision itself stays in the platform audit log.", confirmLabel: "Delete", danger: true });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await del(`/api/v1/admin/signup-requests/${detail.id}`);
+      toast.success("Signup request deleted.");
+      setOpen(null);
+      await load();
+    } catch (reason) {
+      toast.error(errorMessage(reason, "The request could not be deleted."));
     } finally {
       setBusy(false);
     }
@@ -251,6 +270,12 @@ export default function SignupRequests() {
           <h3>Owner invitation</h3>
           <p className="admin-hint">Delivery: <strong>{DELIVERY_LABEL[detail.invitation_delivery] ?? label(detail.invitation_delivery)}</strong>. If the first link expired or was lost, re-issue a fresh one (the old link stops working).</p>
           <button className="button button-secondary admin-drawer-cta" type="button" disabled={busy} onClick={() => void resend()}>{busy ? "Working…" : "Re-send owner invitation"}</button>
+        </section>}
+
+        {(detail.status === "rejected" || detail.status === "expired") && <section className="admin-drawer-panel admin-drawer-panel-danger">
+          <h3>Delete request <span>remove from queue</span></h3>
+          <p className="admin-hint">Only rejected or expired requests can be removed. Pending requests must be approved or rejected first.</p>
+          <button className="button button-danger admin-drawer-cta" type="button" disabled={busy} onClick={() => void removeRequest()}>{busy ? "Working…" : "Delete request"}</button>
         </section>}
 
         <h3 className="eyebrow admin-drawer-section">REVIEW HISTORY</h3>

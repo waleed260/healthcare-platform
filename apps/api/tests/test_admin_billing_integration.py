@@ -55,7 +55,7 @@ def test_admin_clinics_and_metrics_surface_billing_status(monkeypatch) -> None:
             # This client is past_due — they have not paid.
             connection.execute(text("INSERT INTO clinic_subscriptions (clinic_id, plan_id, status) VALUES (:clinic_id, :plan_id, 'past_due')"), {"clinic_id": clinic_id, "plan_id": plan_id})
 
-        clinics = admin_routes.clinics_list(_request(), None, 100, session, "session")["data"]
+        clinics = admin_routes.clinics_list(_request(), None, 100, False, session, "session")["data"]
         row = next((clinic for clinic in clinics if clinic["id"] == clinic_id), None)
         assert row is not None, "the new clinic must appear in the admin directory"
         assert row["subscription_status"] == "past_due"

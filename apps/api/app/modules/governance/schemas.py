@@ -72,11 +72,33 @@ class PlanLimitUpdate(BaseModel):
     enabled: bool = True
 
 
+class PlanUpdate(BaseModel):
+    """Rename or (de)activate a plan. The code is immutable because signup requests and
+    subscriptions reference it by value."""
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    active: bool = True
+
+
 class ClinicLifecycleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: str = Field(pattern="^(approve|suspend|reactivate)$")
+    # archive/restore are the platform "delete": archived clinics leave the tenant list and
+    # cannot sign in, but their rows are retained (see PRIVACY/integrity rules — no hard delete).
+    action: str = Field(pattern="^(approve|suspend|reactivate|archive|restore)$")
     reason: str = Field(min_length=10, max_length=1000)
+    expected_version: int = Field(ge=1)
+
+
+class PlatformClinicUpdate(BaseModel):
+    """Renaming/re-locating a tenant. Named Platform* so it does not collide with
+    authorization.schemas.ClinicUpdate, which edits a clinic's own profile row."""
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    timezone: str = Field(min_length=1, max_length=60)
+    locale: str = Field(default="en", min_length=2, max_length=20)
     expected_version: int = Field(ge=1)
 
 
@@ -118,6 +140,16 @@ class RetentionPolicyAssign(BaseModel):
 
 
 class AnnouncementCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=5000)
+    severity: str = Field(default="info", pattern="^(info|warning|critical)$")
+    ends_at: str | None = Field(default=None, max_length=40)
+
+
+class AnnouncementUpdate(BaseModel):
+    """Editing an announcement replaces the whole message, so every field is required."""
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=1, max_length=200)

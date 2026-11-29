@@ -2,9 +2,10 @@
 
 export type AdmissionCreateAdmissionTypeValue = "elective" | "emergency" | "transfer" | "observation";
 export type AnnouncementCreateSeverityValue = "info" | "warning" | "critical";
+export type AnnouncementUpdateSeverityValue = "info" | "warning" | "critical";
 export type AppointmentTransitionRequestToStatusValue = "confirmed" | "cancelled" | "arrived" | "waiting" | "in_consultation" | "completed" | "no_show";
 export type CatalogStatusUpdateStatusValue = "active" | "inactive" | "archived";
-export type ClinicLifecycleUpdateActionValue = "approve" | "suspend" | "reactivate";
+export type ClinicLifecycleUpdateActionValue = "approve" | "suspend" | "reactivate" | "archive" | "restore";
 export type ClinicStatusUpdateStatusValue = "active" | "suspended" | "archived";
 export type ConsentCreateStatusValue = "granted" | "withdrawn" | "declined";
 export type DischargeCreateDischargeTypeValue = "regular" | "against_advice" | "referral" | "transfer";

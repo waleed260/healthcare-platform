@@ -2198,6 +2198,19 @@ legend{font-size:var(--text-xs)}
 .admin-drawer-stats .inv-stat small{font-size:11px;line-height:1.4}
 .admin-page .admin-field-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(150px,.7fr);gap:14px 16px;min-width:0}
 .admin-page .admin-field-wide{grid-column:1/-1}
+.admin-page .admin-plan-tags{margin-top:6px}
+
+/* Plan limit editor: one compact row per feature, plus an add row. */
+.admin-limit-list{display:grid;gap:8px;min-width:0}
+.admin-limit-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.admin-limit-name{flex:1 1 130px;min-width:0;color:var(--ink);font:11.5px/1.4 'DM Mono',monospace;overflow-wrap:anywhere}
+.admin-limit-row input[type="number"],.admin-limit-add input[type="number"]{width:100px;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:12px 'DM Sans',sans-serif}
+.admin-limit-add input[type="text"],.admin-limit-add .admin-limit-code{flex:1 1 150px;min-width:0;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:11.5px 'DM Mono',monospace}
+.admin-limit-row input[type="number"]:focus,.admin-limit-add input:focus{outline:none;border-color:var(--leaf);box-shadow:0 0 0 3px rgba(39,76,66,.12)}
+.admin-limit-toggle{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:.06em;text-transform:uppercase}
+.admin-limit-toggle input{width:14px;height:14px;accent-color:var(--leaf)}
+.admin-limit-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:4px}
+.admin-limit-add .button{height:32px;padding:0 12px;border-radius:7px;font-size:12px}
 
 /* Signup sub-toolbar (status filters + search) */
 .admin-subtoolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0 16px}

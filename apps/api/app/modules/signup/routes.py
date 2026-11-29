@@ -106,6 +106,27 @@ def get_history(request_id: UUID, request: Request, db: Session = Depends(get_db
     return {"data": [dict(r) for r in rows], "meta": {"request_id": request.state.request_id}}
 
 
+@admin_router.delete("/{request_id}")
+def delete_request(request_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Housekeeping for the review queue: only decided requests (rejected/expired) can be removed.
+
+    A pending request must be approved or rejected first, and an approved request is the record
+    that produced a live clinic — both stay. The decision itself remains in audit_events.
+    """
+    session = _write(db, request, session_token, csrf_token)
+    row = db.execute(text("DELETE FROM signup_requests WHERE id = :id AND status IN ('rejected', 'expired') RETURNING id, status"), {"id": request_id}).mappings().one_or_none()
+    if row is None:
+        existing = db.execute(text("SELECT status FROM signup_requests WHERE id = :id"), {"id": request_id}).scalar_one_or_none()
+        if existing is None:
+            raise _error("NOT_FOUND", "Signup request not found.", status.HTTP_404_NOT_FOUND)
+        raise _error("CONFLICT", "Only rejected or expired requests can be deleted. Decide the request first.", status.HTTP_409_CONFLICT)
+    record_event(db, clinic_id=None, actor_user_id=session["user_id"], action="signup_request.delete",
+                 entity_type="signup_request", entity_id=request_id, outcome="success",
+                 request_id=UUID(request.state.request_id), metadata={"status": row["status"]})
+    db.commit()
+    return {"data": {"id": row["id"], "deleted": True}, "meta": {"request_id": request.state.request_id}}
+
+
 @admin_router.post("/{request_id}/approve", status_code=status.HTTP_201_CREATED)
 def approve(request_id: UUID, payload: SignupApprove, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
     session = _write(db, request, session_token, csrf_token)
