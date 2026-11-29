@@ -200,56 +200,58 @@ export default function SignupRequests() {
       </article>)}
     </div>}
 
-    <Drawer open={!!open} onClose={() => setOpen(null)} title={open?.clinic_name ?? ""} subtitle="SIGNUP REQUEST">
+    <Drawer open={!!open} onClose={() => setOpen(null)} title={open?.clinic_name ?? ""} subtitle="SIGNUP REQUEST" width={560}>
       {!detail ? <p className="muted-mono">Loading…</p> : <div className="admin-drawer-body">
-        <div className="form-grid">
-          <label>Owner<input readOnly value={detail.owner_name} /></label>
-          <label>Email<input readOnly value={detail.email} /></label>
-          <label>Contact<input readOnly value={detail.contact_number ?? "—"} /></label>
-          <label>Clinic type<input readOnly value={detail.clinic_type ?? "—"} /></label>
-          <label>Requested plan<input readOnly value={detail.requested_plan_code ?? "—"} /></label>
-          <label>Timezone<input readOnly value={detail.timezone} /></label>
-          <label>Status<span className={`pipeline-status admin-drawer-status ${badge(detail.status)}`}>{detail.status.toUpperCase()}</span></label>
-          <label>Submitted<input readOnly value={when(detail.submitted_at)} /></label>
-          {detail.reviewed_at && <label>Reviewed<input readOnly value={when(detail.reviewed_at)} /></label>}
-          {detail.created_clinic_id && <label>Created clinic<input readOnly value={detail.created_clinic_id} /></label>}
-          {detail.rejection_reason && <label className="field-wide">Rejection reason<textarea readOnly rows={2} value={detail.rejection_reason} /></label>}
-        </div>
+        <dl className="admin-facts">
+          <div><dt>Owner</dt><dd>{detail.owner_name}</dd></div>
+          <div><dt>Status</dt><dd><span className={`pipeline-status ${badge(detail.status)}`}>{detail.status.toUpperCase()}</span></dd></div>
+          <div><dt>Email</dt><dd>{detail.email}</dd></div>
+          <div><dt>Contact</dt><dd>{detail.contact_number ?? "—"}</dd></div>
+          <div><dt>Clinic type</dt><dd>{detail.clinic_type ?? "—"}</dd></div>
+          <div><dt>Requested plan</dt><dd>{detail.requested_plan_code ?? "Not requested"}</dd></div>
+          <div><dt>Timezone</dt><dd>{detail.timezone}</dd></div>
+          <div><dt>Submitted</dt><dd>{when(detail.submitted_at)}</dd></div>
+          {detail.reviewed_at && <div><dt>Reviewed</dt><dd>{when(detail.reviewed_at)}</dd></div>}
+          {detail.created_clinic_id && <div><dt>Created clinic</dt><dd className="admin-fact-mono">{detail.created_clinic_id}</dd></div>}
+          {detail.rejection_reason && <div><dt>Rejection reason</dt><dd>{detail.rejection_reason}</dd></div>}
+        </dl>
 
-        {result && <div className="workspace-alert" role="status" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
-          <strong>Owner setup link (shown once)</strong>
-          <code style={{ wordBreak: "break-all", fontSize: 12 }}>{result.setup_url}</code>
-          <div className="inv-actions"><button className="button button-secondary" type="button" onClick={() => void copyLink(result.setup_url)}>Copy link</button></div>
-          <small className="muted-mono">{DELIVERY_NOTE[result.invitation_delivery] ?? ""}</small>
+        {result && <div className="admin-drawer-panel admin-drawer-panel-good" role="status">
+          <h3>Owner setup link <span>shown once</span></h3>
+          <code>{result.setup_url}</code>
+          <button className="button button-secondary admin-drawer-cta" type="button" onClick={() => void copyLink(result.setup_url)}>Copy link</button>
+          <p className="admin-hint">{DELIVERY_NOTE[result.invitation_delivery] ?? ""}</p>
         </div>}
 
         {detail.status === "pending" && <>
-          <h3 className="eyebrow packages-sub">APPROVE · CREATE CLINIC</h3>
-          <div className="form-grid">
-            <label>Assign plan <span className="drawer-note">optional</span>
+          <section className="admin-drawer-panel">
+            <h3>Approve <span>create clinic</span></h3>
+            <label className="admin-field"><span>Assign plan<i>optional</i></span>
               <select value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
                 <option value="">No plan (assign later)</option>
                 {plans.map((p) => <option key={p.code} value={p.code}>{p.name} ({p.code})</option>)}
               </select>
             </label>
-          </div>
-          <p className="drawer-note">Approving creates one isolated clinic and issues a secure owner invitation. The owner sets their own password.</p>
-          <button className="button button-primary" type="button" disabled={busy} onClick={() => void approve()}>{busy ? "Working…" : "Approve & create clinic"} <span>→</span></button>
+            <p className="admin-hint">Approving creates one isolated clinic and issues a secure owner invitation. The owner sets their own password.</p>
+            <button className="button button-primary admin-drawer-cta" type="button" disabled={busy} onClick={() => void approve()}>{busy ? "Working…" : "Approve & create clinic"} <span>→</span></button>
+          </section>
 
-          <h3 className="eyebrow packages-sub">REJECT</h3>
-          <form className="drawer-form" onSubmit={reject}>
-            <label>Reason<textarea required maxLength={1000} rows={2} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Why is this request declined?" /></label>
-            <button className="button button-danger" type="submit" disabled={busy || !rejectReason.trim()}>Reject request</button>
-          </form>
+          <section className="admin-drawer-panel admin-drawer-panel-danger">
+            <h3>Reject <span>decline request</span></h3>
+            <form className="drawer-form" onSubmit={reject}>
+              <label className="admin-field">Reason<textarea required maxLength={1000} rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Why is this request declined?" /></label>
+              <button className="button button-danger admin-drawer-cta" type="submit" disabled={busy || !rejectReason.trim()}>Reject request</button>
+            </form>
+          </section>
         </>}
 
-        {detail.status === "approved" && <>
-          <h3 className="eyebrow packages-sub">OWNER INVITATION</h3>
-          <p className="drawer-note">Delivery: <strong>{DELIVERY_LABEL[detail.invitation_delivery] ?? label(detail.invitation_delivery)}</strong>. If the first link expired or was lost, re-issue a fresh one (the old link stops working).</p>
-          <button className="button button-secondary" type="button" disabled={busy} onClick={() => void resend()}>{busy ? "Working…" : "Re-send owner invitation"}</button>
-        </>}
+        {detail.status === "approved" && <section className="admin-drawer-panel">
+          <h3>Owner invitation</h3>
+          <p className="admin-hint">Delivery: <strong>{DELIVERY_LABEL[detail.invitation_delivery] ?? label(detail.invitation_delivery)}</strong>. If the first link expired or was lost, re-issue a fresh one (the old link stops working).</p>
+          <button className="button button-secondary admin-drawer-cta" type="button" disabled={busy} onClick={() => void resend()}>{busy ? "Working…" : "Re-send owner invitation"}</button>
+        </section>}
 
-        <h3 className="eyebrow packages-sub">REVIEW HISTORY</h3>
+        <h3 className="eyebrow admin-drawer-section">REVIEW HISTORY</h3>
         <div className="inv-list">
           {history.length === 0 ? <div className="inv-empty"><strong>No recorded actions yet</strong><span>Approve/reject events appear here.</span></div>
             : history.map((h) => <article className="inv-row" key={h.id}>
