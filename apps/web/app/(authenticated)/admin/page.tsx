@@ -6,6 +6,7 @@ import { useToast } from "../_lib/toast";
 import { useConfirm } from "../_lib/confirm";
 import Drawer from "../_lib/drawer";
 import PlatformOverview from "./platform-overview";
+import SignupRequests from "./signup-requests";
 
 type Clinic = { id: string; name: string; slug: string; status: string; timezone: string; locale: string; version: number; created_at: string; updated_at: string; subscription_status: string | null; renewal_at: string | null; subscription_ends_at: string | null; plan_name: string | null; plan_code: string | null };
 type Metrics = { http: Record<string, unknown>; database_pool: { size: number; checked_out: number; overflow: number }; background_jobs: { queued: number; running: number; failed: number; oldest_queued_at: string | null }; telemetry: { appointments: Record<string, number>; booking: Record<string, number | null>; scan_backlog: number; storage_failures: number; publish_failures: number }; billing: Record<string, number> };
@@ -21,7 +22,7 @@ type ClinicOverview = {
   modules: string[];
 };
 
-type Tab = "clinics" | "metrics" | "support" | "audit" | "plans" | "announcements" | "business";
+type Tab = "clinics" | "signups" | "metrics" | "support" | "audit" | "plans" | "announcements" | "business";
 
 // A single malformed/missing date must not throw ("Invalid time value") and
 // white-screen the whole admin panel, so fall back to an em dash.
@@ -179,6 +180,7 @@ export default function AdminPage() {
 
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: "clinics", label: "Clinics", count: clinics.length },
+    { key: "signups", label: "Signups" },
     { key: "metrics", label: "Metrics" },
     { key: "support", label: "Support", count: activeSessions.length },
     { key: "audit", label: "Audit", count: audit.length },
@@ -416,6 +418,8 @@ export default function AdminPage() {
             </article>)}
           </div>}
       </section>}
+
+      {tab === "signups" && <SignupRequests />}
 
       {tab === "business" && <PlatformOverview />}
 

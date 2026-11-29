@@ -22,7 +22,7 @@ export default function LandingNav() {
       <div className="lp-nav-links" id="lp-nav-links" onClick={() => setOpen(false)}>
         {links.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
         <Link className="lp-nav-signin" href="/login">Sign in</Link>
-        <Link className="lp-nav-cta" href="#pricing">Request a demo <span>→</span></Link>
+        <Link className="lp-nav-cta" href="/signup">Sign up your clinic <span>→</span></Link>
       </div>
     </nav>
   );
