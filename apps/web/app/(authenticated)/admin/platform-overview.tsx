@@ -46,24 +46,86 @@ export default function PlatformOverview() {
   }
 
   const subs = overview?.subscriptions;
-  return <section className="detail-card admin-panel" id="business" aria-label="Business overview">
-    <div className="card-heading"><div><p className="eyebrow">BUSINESS</p><h2>Clients, revenue and upgrades</h2></div><button className="button button-secondary" type="button" onClick={() => void load()}>Refresh <span>↻</span></button></div>
-    {error && <div className="workspace-alert" role="alert"><strong>{error}</strong></div>}
-    {overview && subs && <>
-      <div className="admin-kpis">
-        <div><span className="eyebrow">CLIENTS</span><strong>{overview.clinics.total}</strong><small>{overview.clinics.by_status.active ?? 0} ACTIVE · {overview.clinics.by_status.suspended ?? 0} SUSPENDED · +{overview.clinics.onboarded_30d} IN 30D</small></div>
-        <div><span className="eyebrow">MRR</span><strong>{money(subs.mrr_minor)}</strong><small>ARR {money(subs.mrr_minor * 12)}</small></div>
-        <div><span className="eyebrow">OVERDUE</span><strong>{money(subs.overdue_minor)}</strong><small>{subs.past_due} PAST DUE</small></div>
-        <div><span className="eyebrow">RENEWALS · 30D</span><strong>{subs.renewals_30d}</strong><small>{subs.trialing} TRIALS · {subs.trials_ending_14d} ENDING SOON</small></div>
+  return <div className="inv-stack" id="business" aria-label="Business overview">
+    <section className="inv-panel">
+      <div className="surface-card-heading">
+        <div><p className="eyebrow">BUSINESS</p><h2>Clients, revenue and upgrades</h2></div>
+        <button className="button button-secondary" type="button" onClick={() => void load()}>Refresh <span>↻</span></button>
       </div>
-      <div className="admin-columns">
-        <div><p className="eyebrow">PLANS</p>{overview.plans.map((row) => <div className="report-list-row" key={row.code}><span>{label(row.code)}</span><strong>{row.clinics}</strong></div>)}</div>
-        <div><p className="eyebrow">SPECIALTY ADOPTION</p>{overview.modules.length === 0 ? <small className="muted-mono">NONE ENABLED YET</small> : overview.modules.map((row) => <div className="report-list-row" key={row.code}><span>{label(row.code)}</span><strong>{row.clinics}</strong></div>)}</div>
+      {error && <div className="workspace-alert" role="alert"><strong>{error}</strong></div>}
+      {overview && subs && <div className="inv-stats admin-stat-grid">
+        <div className="inv-stat is-dark"><p className="eyebrow">CLIENTS</p><strong>{overview.clinics.total}</strong><small>{overview.clinics.by_status.active ?? 0} active · {overview.clinics.by_status.suspended ?? 0} suspended · +{overview.clinics.onboarded_30d} in 30d</small></div>
+        <div className="inv-stat"><p className="eyebrow">MRR</p><strong>{money(subs.mrr_minor)}</strong><small>ARR {money(subs.mrr_minor * 12)}</small></div>
+        <div className="inv-stat"><p className="eyebrow">OVERDUE</p><strong>{money(subs.overdue_minor)}</strong><small>{subs.past_due} past due</small></div>
+        <div className="inv-stat"><p className="eyebrow">RENEWALS · 30D</p><strong>{subs.renewals_30d}</strong><small>{subs.trialing} trials · {subs.trials_ending_14d} ending soon</small></div>
+      </div>}
+    </section>
+
+    {overview && <div className="admin-columns">
+      <section className="inv-panel">
+        <div className="surface-card-heading"><div><p className="eyebrow">PLANS</p><h2>Clinics per plan</h2></div><span className="inv-count">{overview.plans.length} PLANS</span></div>
+        {overview.plans.length === 0 ? <div className="inv-empty"><strong>No plan usage yet</strong><span>Assign a plan to a clinic to see adoption here.</span></div>
+          : <div className="inv-list">
+            {overview.plans.map((row) => <article className="inv-row" key={row.code}>
+              <div className="inv-mark">{row.code.slice(0, 2).toUpperCase()}</div>
+              <div className="inv-main"><div className="inv-title"><h3>{label(row.code)}</h3></div><small className="inv-sub">{row.code}</small></div>
+              <div className="inv-row-end"><div className="inv-actions"><strong>{row.clinics}</strong><small className="inv-sub">clinics</small></div></div>
+            </article>)}
+          </div>}
+      </section>
+
+      <section className="inv-panel">
+        <div className="surface-card-heading"><div><p className="eyebrow">SPECIALTY ADOPTION</p><h2>Modules in use</h2></div><span className="inv-count">{overview.modules.length} MODULES</span></div>
+        {overview.modules.length === 0 ? <div className="inv-empty"><strong>None enabled yet</strong><span>Clinics can enable modules from their Manage page.</span></div>
+          : <div className="inv-list">
+            {overview.modules.map((row) => <article className="inv-row" key={row.code}>
+              <div className="inv-mark">{row.code.slice(0, 2).toUpperCase()}</div>
+              <div className="inv-main"><div className="inv-title"><h3>{label(row.code)}</h3></div><small className="inv-sub">{row.code}</small></div>
+              <div className="inv-row-end"><div className="inv-actions"><strong>{row.clinics}</strong><small className="inv-sub">clinics</small></div></div>
+            </article>)}
+          </div>}
+      </section>
+    </div>}
+
+    {overview && <section className="inv-panel">
+      <div className="surface-card-heading">
+        <div><p className="eyebrow">UPGRADE REQUESTS</p><h2>{overview.open_upgrade_requests} open</h2></div>
       </div>
-      <h3 className="eyebrow admin-subtitle">UPGRADE REQUESTS · {overview.open_upgrade_requests} OPEN</h3>
-      {requests.length === 0 ? <div className="dashboard-empty"><strong>No pending requests</strong><span>Clinics ask for locked specialties from their Manage page.</span></div> : <div className="invoice-list">{requests.map((item) => <article className="invoice-row" key={item.id}><div className="invoice-mark">↑</div><div className="invoice-main"><h3>{item.clinic_name}</h3><p>{label(item.kind)} · {item.target_code}{item.message ? ` — ${item.message}` : ""}</p><small>{new Date(item.created_at).toLocaleString()}</small></div><div className="invoice-actions"><button className="button button-primary" disabled={busy === item.id} onClick={() => void decide(item.id, "approve")}>Approve</button><button className="text-control" disabled={busy === item.id} onClick={() => void decide(item.id, "decline")}>Decline</button></div></article>)}</div>}
-      <h3 className="eyebrow admin-subtitle">CLIENT HEALTH · {overview.client_health.at_risk.length} AT RISK OF {overview.client_health.checked}</h3>
-      {overview.client_health.at_risk.length === 0 ? <div className="dashboard-empty"><strong>No risk signals</strong><span>Every checked clinic has recent logins and appointments.</span></div> : <div className="invoice-list">{overview.client_health.at_risk.map((item) => <article className="invoice-row" key={item.clinic_id}><div className="invoice-mark">!</div><div className="invoice-main"><h3>{item.name}</h3><p>{item.risks.map(label).join(" · ")}</p><small>{item.last_login_at ? `Last login ${new Date(item.last_login_at).toLocaleDateString()}` : "Never logged in"} · {item.active_users} users · {item.appointments_30d} appointments / 30d</small></div></article>)}</div>}
-    </>}
-  </section>;
+      {requests.length === 0 ? <div className="inv-empty"><strong>No pending requests</strong><span>Clinics ask for locked specialties from their Manage page.</span></div>
+        : <div className="inv-list">
+          {requests.map((item) => <article className="inv-row" key={item.id}>
+            <div className="inv-mark">↑</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{item.clinic_name}</h3></div>
+              <div className="inv-tags"><span className="inv-tag">{label(item.kind)}</span><span className="inv-tag">{item.target_code}</span></div>
+              {item.message && <small className="inv-sub">{item.message}</small>}
+              <small className="inv-sub">{new Date(item.created_at).toLocaleString()}</small>
+            </div>
+            <div className="inv-row-end">
+              <div className="inv-actions">
+                <button className="button button-primary" disabled={busy === item.id} onClick={() => void decide(item.id, "approve")}>Approve</button>
+                <button className="text-control" disabled={busy === item.id} onClick={() => void decide(item.id, "decline")}>Decline</button>
+              </div>
+            </div>
+          </article>)}
+        </div>}
+    </section>}
+
+    {overview && <section className="inv-panel">
+      <div className="surface-card-heading">
+        <div><p className="eyebrow">CLIENT HEALTH</p><h2>{overview.client_health.at_risk.length} at risk of {overview.client_health.checked}</h2></div>
+      </div>
+      {overview.client_health.at_risk.length === 0 ? <div className="inv-empty"><strong>No risk signals</strong><span>Every checked clinic has recent logins and appointments.</span></div>
+        : <div className="inv-list">
+          {overview.client_health.at_risk.map((item) => <article className="inv-row" key={item.clinic_id}>
+            <div className="inv-mark">!</div>
+            <div className="inv-main">
+              <div className="inv-title"><h3>{item.name}</h3></div>
+              <div className="inv-tags">{item.risks.map((risk) => <span className="inv-tag" key={risk}>{label(risk)}</span>)}</div>
+              <small className="inv-sub">{item.last_login_at ? `Last login ${new Date(item.last_login_at).toLocaleDateString()}` : "Never logged in"} · {item.active_users} users · {item.appointments_30d} appointments / 30d</small>
+            </div>
+          </article>)}
+        </div>}
+    </section>}
+  </div>;
 }
