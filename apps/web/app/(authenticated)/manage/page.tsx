@@ -12,7 +12,7 @@ type Session = { user_id?: string; permissions?: string[] };
 type Service = { id: string; name: string; category: string | null; short_description: string | null; full_description: string | null; duration_minutes: number; buffer_before_minutes: number; buffer_after_minutes: number; price_mode: string; amount_minor: number | null; currency: string | null; approval_mode: string; visibility: string; status: string; version: number };
 type ServiceTemplate = { id: string; name: string; category: string | null; specialty_code: string | null; duration_minutes: number; amount_minor: number | null; currency: string | null };
 type Branch = { id: string; code: string; name: string; timezone: string; phone: string | null; status: string; version: number };
-type StaffUser = { id: string; display_name: string; normalized_email: string; status: string; last_login_at: string | null; version: number; roles?: { id: string; name: string }[]; branch_scopes?: { id: string; name: string }[] };
+type StaffUser = { id: string; display_name: string; normalized_email: string; status: string; last_login_at: string | null; version: number; archived_at?: string | null; roles?: { id: string; name: string }[]; branch_scopes?: { id: string; name: string }[] };
 type Role = { id: string; name: string; is_system: boolean; permissions: { code: string }[] };
 type Specialty = { id: string; code: string; name: string; description: string | null; enabled?: boolean; status?: string };
 type Upgrade = { id: string; kind: string; target_code: string; message: string | null; status: string; decision_note: string | null; created_at: string };
@@ -51,6 +51,7 @@ export default function ManagePage() {
   const [templates, setTemplates] = useState<ServiceTemplate[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [staff, setStaff] = useState<StaffUser[]>([]);
+  const [removedStaff, setRemovedStaff] = useState<StaffUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [upgrades, setUpgrades] = useState<Upgrade[]>([]);
@@ -96,7 +97,7 @@ export default function ManagePage() {
       setPermissions(granted);
       if (session.user_id) setCurrentUserId(session.user_id);
       const has = (code: string) => granted.includes(code);
-      const [serviceRows, branchRows, staffRows, roleRows, specialtyRows, upgradeRows, templateRows, inviteRows, limitRows, subscriptionRow, permRows, accessRequestRows] = await Promise.all([
+      const [serviceRows, branchRows, staffRows, roleRows, specialtyRows, upgradeRows, templateRows, inviteRows, limitRows, subscriptionRow, permRows, accessRequestRows, removedRows] = await Promise.all([
         has("service.read") ? api<Service[]>("/api/v1/services?limit=100&include_archived=true") : Promise.resolve([]),
         has("branch.read") ? api<Branch[]>("/api/v1/branches?limit=100") : Promise.resolve([]),
         has("staff.read") ? api<StaffUser[]>("/api/v1/staff/users?limit=100") : Promise.resolve([]),
@@ -109,6 +110,7 @@ export default function ManagePage() {
         has("admin.plan.manage") ? api<Subscription>("/api/v1/governance/subscription").catch(() => null) : Promise.resolve(null),
         has("staff.read") ? api<{ code: string; description: string }[]>("/api/v1/staff/permissions").catch(() => []) : Promise.resolve([]),
         has("staff.manage") ? api<AccessRequest[]>("/api/v1/staff/access-requests?status=pending").catch(() => []) : Promise.resolve([]),
+        has("staff.read") ? api<StaffUser[]>("/api/v1/staff/users?limit=100&archived=true").catch(() => []) : Promise.resolve([]),
       ]);
       setServices(serviceRows ?? []);
       setBranches(branchRows ?? []);
@@ -122,6 +124,7 @@ export default function ManagePage() {
       setSubscription(subscriptionRow ?? null);
       setAllPermissions(permRows ?? []);
       setAccessRequests(accessRequestRows ?? []);
+      setRemovedStaff(removedRows ?? []);
     } catch (reason) {
       setError(errorMessage(reason, "The admin panel could not be loaded."));
     } finally {
@@ -379,6 +382,32 @@ export default function ManagePage() {
     );
   }
 
+  async function removeStaff(user: StaffUser) {
+    const ok = await confirm({
+      title: `Remove ${user.display_name}?`,
+      message: `${user.display_name} (${user.normalized_email}) will be signed out, lose access to the clinic and be hidden from the active staff list. Their past appointments, clinical records and audit history are kept. You can restore them later from Removed staff.`,
+      danger: true,
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
+    void run(
+      () => post(`/api/v1/staff/users/${user.id}/archive`, { expected_version: user.version }),
+      `${user.display_name} was removed from the staff list.`, "The staff member could not be removed."
+    );
+  }
+
+  async function restoreStaff(user: StaffUser) {
+    const ok = await confirm({
+      message: `Restore ${user.display_name} to the staff list? They come back deactivated with their previous roles; use Reactivate when they should sign in again.`,
+      confirmLabel: "Restore",
+    });
+    if (!ok) return;
+    void run(
+      () => post(`/api/v1/staff/users/${user.id}/restore`, { expected_version: user.version }),
+      `${user.display_name} was restored as deactivated. Reactivate them to give back access.`, "The staff member could not be restored."
+    );
+  }
+
   function requestAccess(code: string) {
     void run(() => post("/api/v1/upgrade-requests", { kind: "specialty", target_code: code }), "Request sent to the platform team.", "The request could not be sent.");
   }
@@ -508,10 +537,29 @@ export default function ManagePage() {
             {can("staff.manage") && <>
               <button className="text-control" disabled={busy} onClick={() => void loadStaffDetail(item)}>Manage</button>
               <button className="text-control" disabled={busy} onClick={() => void run(() => post(`/api/v1/staff/users/${item.id}/status`, { expected_version: item.version, status: item.status === "active" ? "suspended" : "active" }), "Staff status updated.", "The status could not be changed.")}>{item.status === "active" ? "Suspend" : "Reactivate"}</button>
+              {item.id !== currentUserId && <button className="text-control" disabled={busy} onClick={() => void removeStaff(item)}>Remove</button>}
             </>}
           </div>
         </article>)}
       </div>
+
+      {removedStaff.length > 0 && <div className="manage-page-pending-invites">
+        <p className="eyebrow manage-page-invites-head">REMOVED STAFF</p>
+        <div className="invoice-list">
+          {removedStaff.map((item) => <article className="invoice-row" key={item.id}>
+            <div className="invoice-mark">{item.display_name.slice(0, 2).toUpperCase()}</div>
+            <div className="invoice-main">
+              <h3>{item.display_name}</h3>
+              <p>{item.normalized_email}</p>
+              {item.archived_at && <small>Removed {new Date(item.archived_at).toLocaleDateString()}</small>}
+            </div>
+            <div className="invoice-actions">
+              <span className="pipeline-status status-void">removed</span>
+              {can("staff.manage") && <button className="text-control" disabled={busy} onClick={() => void restoreStaff(item)}>Restore</button>}
+            </div>
+          </article>)}
+        </div>
+      </div>}
     </section>}
 
     {/* ═══ ACCESS REQUESTS TAB ═══ */}
