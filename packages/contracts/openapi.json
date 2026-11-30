@@ -8136,6 +8136,21 @@
         "title": "SpecialtyEnable",
         "type": "object"
       },
+      "StaffArchiveCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "StaffArchiveCommand",
+        "type": "object"
+      },
       "StaffInvitationCreate": {
         "additionalProperties": false,
         "properties": {
@@ -36804,6 +36819,7 @@
     },
     "/api/v1/staff/users": {
       "get": {
+        "description": "Active roster by default; archived=true lists removed staff instead.",
         "operationId": "user_list_api_v1_staff_users_get",
         "parameters": [
           {
@@ -36833,6 +36849,16 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
             }
           },
           {
@@ -36938,6 +36964,94 @@
           }
         },
         "summary": "User Detail",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/api/v1/staff/users/{user_id}/archive": {
+      "post": {
+        "description": "Remove a staff member from the clinic roster: archive + deactivate, never a row delete,\nso appointments, clinical records and audit history keep their author.",
+        "operationId": "user_archive_api_v1_staff_users__user_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "healthcare_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Healthcare Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffArchiveCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response User Archive Api V1 Staff Users  User Id  Archive Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Archive",
         "tags": [
           "staff"
         ]
@@ -37259,6 +37373,94 @@
           }
         },
         "summary": "Manual Reset Create",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/api/v1/staff/users/{user_id}/restore": {
+      "post": {
+        "description": "Return a removed member to the roster as deactivated. Access only comes back through a\ndeliberate Reactivate plus a fresh sign-in; roles assigned before removal are kept.",
+        "operationId": "user_restore_api_v1_staff_users__user_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "healthcare_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Healthcare Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffArchiveCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response User Restore Api V1 Staff Users  User Id  Restore Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Restore",
         "tags": [
           "staff"
         ]

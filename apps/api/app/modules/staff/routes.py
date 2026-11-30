@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, status
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -17,7 +17,7 @@ from app.modules.authorization.service import ForbiddenError, require_permission
 from app.modules.identity.routes import _error, _session_or_401, _validate_origin
 from app.modules.identity.service import SessionError, create_manual_reset, create_staff_invitation, normalize_email, verify_csrf
 from app.modules.audit.service import record_event
-from app.modules.staff.schemas import BranchScopeCreate, ManualResetCreate, RoleAssignment, RoleCreate, RoleSetUpdate, RoleUpdate, StaffInvitationCreate, StaffStatusUpdate
+from app.modules.staff.schemas import BranchScopeCreate, ManualResetCreate, RoleAssignment, RoleCreate, RoleSetUpdate, RoleUpdate, StaffArchiveCommand, StaffInvitationCreate, StaffStatusUpdate
 from app.core.security import decode_cursor, encode_cursor
 
 router = APIRouter(prefix="/api/v1/staff", tags=["staff"])
@@ -274,7 +274,8 @@ def _write_authorized(db: Session, request: Request, session_token: str | None, 
 
 
 @router.get("/users")
-def user_list(request: Request, cursor: str | None = Query(default=None, max_length=512), limit: int = Query(default=50, ge=1, le=100), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
+def user_list(request: Request, cursor: str | None = Query(default=None, max_length=512), limit: int = Query(default=50, ge=1, le=100), archived: bool = Query(default=False), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
+    """Active roster by default; archived=true lists removed staff instead."""
     session = _authorized(db, session_token, "staff.read")
     cursor_values = decode_cursor(cursor, "staff-users") if cursor else None
     if cursor and cursor_values is None:
@@ -285,13 +286,13 @@ def user_list(request: Request, cursor: str | None = Query(default=None, max_len
     except (KeyError, TypeError, ValueError) as exc:
         raise _error("INVALID_INPUT", "The page cursor is invalid.", status.HTTP_400_BAD_REQUEST) from exc
     rows = db.execute(text("""
-        SELECT id, normalized_email, display_name, status, last_login_at, version, created_at, updated_at
+        SELECT id, normalized_email, display_name, status, last_login_at, version, created_at, updated_at, archived_at
         FROM users
-        WHERE clinic_id = :clinic_id AND archived_at IS NULL
+        WHERE clinic_id = :clinic_id AND (archived_at IS NOT NULL) = :archived
           AND (:after_name IS NULL OR display_name > :after_name OR (display_name = :after_name AND id > :after_id))
         ORDER BY display_name, id
         LIMIT :page_size
-    """), {"clinic_id": session["clinic_id"], "after_name": after_name, "after_id": after_id, "page_size": limit + 1}).mappings().all()
+    """), {"clinic_id": session["clinic_id"], "archived": archived, "after_name": after_name, "after_id": after_id, "page_size": limit + 1}).mappings().all()
     has_next = len(rows) > limit
     rows = rows[:limit]
     next_cursor = encode_cursor("staff-users", {"display_name": rows[-1]["display_name"], "id": str(rows[-1]["id"])}) if has_next and rows else None
@@ -380,6 +381,78 @@ def user_status(user_id: UUID, payload: StaffStatusUpdate, request: Request, db:
         db.execute(text("UPDATE sessions SET revoked_at = now() WHERE user_id = :user_id AND revoked_at IS NULL"), {"user_id": user_id})
         db.execute(text("UPDATE password_reset_tokens SET consumed_at = now() WHERE user_id = :user_id AND consumed_at IS NULL"), {"user_id": user_id})
     record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.status_change", entity_type="user", entity_id=user_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"status": payload.status})
+    db.commit()
+    return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+def _lifecycle_target(db: Session, session: dict, user_id: UUID) -> dict:
+    """Load a staff member of the session's clinic for archive/restore; other clinics' users are 404."""
+    target = db.execute(text("""
+        SELECT id, status, archived_at, version FROM users
+        WHERE clinic_id = :clinic_id AND id = :user_id
+        FOR NO KEY UPDATE
+    """), {"clinic_id": session["clinic_id"], "user_id": user_id}).mappings().one_or_none()
+    if target is None:
+        raise _error("NOT_FOUND", "Staff member not found.", status.HTTP_404_NOT_FOUND)
+    if _is_owner(db, session["clinic_id"], user_id) and not _is_owner(db, session["clinic_id"], session["user_id"]):
+        raise _error("FORBIDDEN", "Only an owner can remove or restore another owner.", status.HTTP_403_FORBIDDEN)
+    return target
+
+
+@router.post("/users/{user_id}/archive")
+def user_archive(user_id: UUID, payload: StaffArchiveCommand, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Remove a staff member from the clinic roster: archive + deactivate, never a row delete,
+    so appointments, clinical records and audit history keep their author."""
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
+    clinic_id = session["clinic_id"]
+    if user_id == session["user_id"]:
+        raise _error("INVALID_INPUT", "You cannot remove your own account.", status.HTTP_400_BAD_REQUEST)
+    target = _lifecycle_target(db, session, user_id)
+    if target["archived_at"] is not None:
+        raise _error("CONFLICT", "This staff member has already been removed.", status.HTTP_409_CONFLICT)
+    if target["version"] != payload.expected_version:
+        raise _error("VERSION_CONFLICT", "The staff record changed before this command.", status.HTTP_409_CONFLICT)
+    # Only an active owner may archive an owner and nobody archives themselves, so the last
+    # active owner can only be lost to two owners removing each other at once; the 0043
+    # users_keep_active_owner trigger serializes that race and rejects the second (or Postgres
+    # aborts one side as a deadlock, since each also revokes the other's locked session).
+    try:
+        row = db.execute(text("""
+            UPDATE users SET archived_at = now(), status = 'deactivated', version = version + 1, updated_at = now()
+            WHERE clinic_id = :clinic_id AND id = :user_id AND archived_at IS NULL
+            RETURNING id, status, archived_at, version, updated_at
+        """), {"clinic_id": clinic_id, "user_id": user_id}).mappings().one()
+        _revoke_user_sessions(db, user_id)
+        db.execute(text("UPDATE password_reset_tokens SET consumed_at = now() WHERE user_id = :user_id AND consumed_at IS NULL"), {"user_id": user_id})
+        record_event(db, clinic_id=clinic_id, actor_user_id=session["user_id"], action="staff.user_archive", entity_type="user", entity_id=user_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"previous_status": target["status"]})
+        db.commit()
+    except DBAPIError as exc:
+        db.rollback()
+        if "final active clinic owner" in str(exc):
+            raise _error("LAST_OWNER_REQUIRED", "A clinic must retain one active owner.", status.HTTP_409_CONFLICT) from exc
+        if getattr(exc.orig, "sqlstate", None) == "40P01":
+            raise _error("CONFLICT", "Another staff change happened at the same time. Refresh and try again.", status.HTTP_409_CONFLICT) from exc
+        raise
+    return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+@router.post("/users/{user_id}/restore")
+def user_restore(user_id: UUID, payload: StaffArchiveCommand, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Return a removed member to the roster as deactivated. Access only comes back through a
+    deliberate Reactivate plus a fresh sign-in; roles assigned before removal are kept."""
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
+    target = _lifecycle_target(db, session, user_id)
+    if target["archived_at"] is None:
+        raise _error("CONFLICT", "This staff member is not removed.", status.HTTP_409_CONFLICT)
+    if target["version"] != payload.expected_version:
+        raise _error("VERSION_CONFLICT", "The staff record changed before this command.", status.HTTP_409_CONFLICT)
+    row = db.execute(text("""
+        UPDATE users SET archived_at = NULL, status = 'deactivated', version = version + 1, updated_at = now()
+        WHERE clinic_id = :clinic_id AND id = :user_id AND archived_at IS NOT NULL
+        RETURNING id, status, archived_at, version, updated_at
+    """), {"clinic_id": session["clinic_id"], "user_id": user_id}).mappings().one()
+    _revoke_user_sessions(db, user_id)
+    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.user_restore", entity_type="user", entity_id=user_id, outcome="success", request_id=UUID(request.state.request_id))
     db.commit()
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
 
