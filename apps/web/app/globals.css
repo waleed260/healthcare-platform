@@ -166,6 +166,14 @@
 .lp-phone-screen button{border:0;background:var(--leaf);color:white;width:100%;padding:10px;text-align:left;font-size:11px;border-radius:4px;cursor:default}
 .lp-phone-screen button i{float:right;color:#f3ae82;font-style:normal}
 
+/* Showcase 2: dashboard and queue side by side squeezed the dashboard below its
+   content width and clipped its text, so stack them with a slight overlap. */
+@media(min-width:901px){
+  .lp-showcase-2 .lp-showcase-visual{flex-direction:column;align-items:flex-start;gap:0}
+  .lp-showcase-2 .lp-dash{flex:0 0 auto;width:100%;max-width:470px;min-height:0}
+  .lp-showcase-2 .lp-queue-preview{flex:0 0 auto;width:100%;max-width:340px;align-self:flex-end;margin-top:-10px;position:relative;z-index:1;box-shadow:0 18px 40px rgba(28,41,40,.16)}
+}
+
 /* — Queue preview (showcase) — */
 .lp-queue-preview{background:var(--cream);box-shadow:0 12px 30px rgba(28,41,40,.1);border-radius:8px;padding:18px;width:100%;max-width:420px}
 .lp-queue-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
