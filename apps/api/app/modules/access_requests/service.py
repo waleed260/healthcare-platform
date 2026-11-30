@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import hash_token
 from app.modules.identity.service import create_staff_invitation, normalize_email
+from app.modules.staff.schemas import INVITABLE_ROLES
 
 
 class AccessRequestError(RuntimeError):
@@ -66,10 +67,10 @@ def _load_pending_for_update(db: Session, clinic_id: UUID, request_id: UUID, exp
 def approve_access_request(db: Session, clinic_id: UUID, admin_user_id: UUID, request_id: UUID, *, role_name: str, expected_version: int) -> str:
     """Approve a pending request: issue a staff invitation with the admin-chosen
     role and link it to the request. Returns the raw invitation token. Caller
-    commits. The role must be a global template (roles WHERE clinic_id IS NULL),
-    which is what the invitation-acceptance flow can assign."""
-    if db.execute(text("SELECT 1 FROM roles WHERE clinic_id IS NULL AND name = :name"), {"name": role_name}).scalar_one_or_none() is None:
-        raise AccessRequestError("INVALID_INPUT", "Unknown role.", 400)
+    commits. The role must be on the invitation allowlist; owner/manager and
+    platform roles are granted only from the staff drawer, never here."""
+    if role_name not in INVITABLE_ROLES:
+        raise AccessRequestError("INVALID_INPUT", "Role not permitted for access-request approval.", 400)
     _load_pending_for_update(db, clinic_id, request_id, expected_version)
     email = db.execute(text("SELECT normalized_email FROM access_requests WHERE clinic_id = :clinic_id AND id = :id"),
                        {"clinic_id": clinic_id, "id": request_id}).scalar_one()

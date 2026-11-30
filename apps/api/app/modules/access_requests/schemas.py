@@ -1,5 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.staff.schemas import InvitableRole
+
 
 class AccessRequestCreate(BaseModel):
     """Public self-service access request. The requester supplies only a hint of
@@ -18,7 +20,9 @@ class AccessRequestApprove(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_version: int = Field(ge=1)
-    role_name: str = Field(min_length=1, max_length=100)
+    # Same allowlist as a direct staff invitation: owner/manager/platform roles are
+    # never granted through an access-request approval, only from the staff drawer.
+    role_name: InvitableRole
 
 
 class AccessRequestReject(BaseModel):

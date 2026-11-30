@@ -1,12 +1,20 @@
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+# System roles a clinic owner may hand out through an invitation. Owner and manager
+# (audit/staff visibility) stay out; elevated access must be granted deliberately
+# from the staff drawer after acceptance.
+InvitableRole = Literal["receptionist", "doctor", "website_editor"]
+INVITABLE_ROLES: tuple[str, ...] = ("receptionist", "doctor", "website_editor")
 
 
 class StaffInvitationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(min_length=3, max_length=320)
+    role_name: InvitableRole = "receptionist"
 
 
 class StaffStatusUpdate(BaseModel):

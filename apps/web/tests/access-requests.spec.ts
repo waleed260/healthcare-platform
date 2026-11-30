@@ -38,9 +38,12 @@ test("admin approves a pending access request with a chosen role", async ({ page
   await page.getByLabel("Role").selectOption("doctor");
   await page.getByRole("button", { name: /approve & invite/i }).click();
 
-  // After approval the request leaves the pending queue.
+  // After approval the request leaves the pending queue and the one-time setup link is
+  // shown so the admin can copy it (the email also appears in that dialog, hence the
+  // row-level assertion below rather than a page-wide text count).
   await expect(page.getByText("No pending requests")).toBeVisible();
-  await expect(page.getByText("newbie@clinic.test")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "New Bie" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Invitation link ready" }).getByLabel("Setup link")).toHaveValue("https://example.test/setup/staff?token=synthetic");
 });
 
 test("public access-request form submits and confirms without granting access", async ({ page }) => {
