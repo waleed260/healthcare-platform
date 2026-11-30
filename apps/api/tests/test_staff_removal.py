@@ -94,16 +94,29 @@ def env():
         yield admin, db, seed, other
     finally:
         db.close()
-        with admin.begin() as conn:
-            conn.execute(text("SET LOCAL session_replication_role = 'replica'"))
-            for cid in (seed["clinic_id"], other["clinic_id"]):
-                conn.execute(text("DELETE FROM audit_events WHERE clinic_id = :c"), {"c": cid})
-                conn.execute(text("DELETE FROM user_roles WHERE clinic_id = :c"), {"c": cid})
-                conn.execute(text("DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE clinic_id = :c)"), {"c": cid})
-                conn.execute(text("DELETE FROM roles WHERE clinic_id = :c"), {"c": cid})
-                conn.execute(text("DELETE FROM password_reset_tokens WHERE user_id IN (SELECT id FROM users WHERE clinic_id = :c)"), {"c": cid})
-                conn.execute(text("DELETE FROM users WHERE clinic_id = :c"), {"c": cid})
-                conn.execute(text("DELETE FROM clinics WHERE id = :c"), {"c": cid})
+        _cleanup(admin, seed["clinic_id"], other["clinic_id"])
+
+
+def _cleanup(admin, *clinic_ids) -> None:
+    # 'replica' is needed because the last-owner and append-only audit triggers block teardown; it
+    # also skips ON DELETE CASCADE, so every child table is deleted explicitly and checked after.
+    with admin.begin() as conn:
+        user_ids = conn.execute(text("SELECT id FROM users WHERE clinic_id = ANY(:c)"), {"c": list(clinic_ids)}).scalars().all()
+        conn.execute(text("SET LOCAL session_replication_role = 'replica'"))
+        for cid in clinic_ids:
+            users = "(SELECT id FROM users WHERE clinic_id = :c)"
+            conn.execute(text("DELETE FROM audit_events WHERE clinic_id = :c"), {"c": cid})
+            conn.execute(text(f"DELETE FROM sessions WHERE user_id IN {users}"), {"c": cid})
+            conn.execute(text(f"DELETE FROM password_reset_tokens WHERE user_id IN {users}"), {"c": cid})
+            conn.execute(text("DELETE FROM user_branch_scopes WHERE clinic_id = :c"), {"c": cid})
+            conn.execute(text("DELETE FROM staff_invitations WHERE clinic_id = :c"), {"c": cid})
+            conn.execute(text("DELETE FROM user_roles WHERE clinic_id = :c"), {"c": cid})
+            conn.execute(text("DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE clinic_id = :c)"), {"c": cid})
+            conn.execute(text("DELETE FROM roles WHERE clinic_id = :c"), {"c": cid})
+            conn.execute(text("DELETE FROM users WHERE clinic_id = :c"), {"c": cid})
+            conn.execute(text("DELETE FROM clinics WHERE id = :c"), {"c": cid})
+    with admin.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM sessions WHERE user_id = ANY(:ids)"), {"ids": user_ids}).scalar_one() == 0
 
 
 def _version(admin, user_id) -> int:
@@ -334,3 +347,24 @@ def test_repeated_archive_and_restore_are_controlled(env) -> None:
     db.rollback()
     assert _state(admin, recep["id"])["status"] == "deactivated"
     assert _audit(admin, seed["clinic_id"], "staff.user_archive") == 1
+
+
+def test_archive_failing_mid_transaction_revokes_nothing(env, monkeypatch) -> None:
+    """The archive UPDATE and session revocation run before the audit write; if that write fails
+    the whole transaction rolls back, so the member keeps their account and live session."""
+    admin, db, seed, _ = env
+    owner, recep = seed["owner"], seed["recep"]
+    assert _session_or_401(db, recep["token"])["user_id"] == recep["id"]
+    db.rollback()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("audit store unavailable")
+
+    monkeypatch.setattr(staff_routes, "record_event", boom)
+    with pytest.raises(RuntimeError):
+        _archive(db, owner, recep["id"], _version(admin, recep["id"]))
+    db.rollback()
+
+    after = _state(admin, recep["id"])
+    assert (after["status"], after["archived_at"], after["live_sessions"]) == ("active", None, 1)
+    assert _session_or_401(db, recep["token"])["user_id"] == recep["id"]
