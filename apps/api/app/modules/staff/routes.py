@@ -15,7 +15,7 @@ from app.modules.authorization.permissions import PERMISSIONS
 CLINIC_ASSIGNABLE_PERMISSIONS = frozenset(p for p in PERMISSIONS if not p.startswith("admin."))
 from app.modules.authorization.service import ForbiddenError, require_permission
 from app.modules.identity.routes import _error, _session_or_401, _validate_origin
-from app.modules.identity.service import SessionError, create_manual_reset, create_staff_invitation, verify_csrf
+from app.modules.identity.service import SessionError, create_manual_reset, create_staff_invitation, normalize_email, verify_csrf
 from app.modules.audit.service import record_event
 from app.modules.staff.schemas import BranchScopeCreate, ManualResetCreate, RoleAssignment, RoleCreate, RoleSetUpdate, RoleUpdate, StaffInvitationCreate, StaffStatusUpdate
 from app.core.security import decode_cursor, encode_cursor
@@ -155,6 +155,31 @@ def role_delete(role_id: UUID, request: Request, db: Session = Depends(get_db), 
     return {"data": {"id": role_id, "deleted": True}, "meta": {"request_id": request.state.request_id}}
 
 
+def _issue_invitation(db: Session, session: dict, email: str, role_name: str) -> dict:
+    """Insert one pending invitation and return the one-time setup link.
+
+    The raw token is returned exactly once and never persisted; only its hash reaches
+    the database. A per-clinic advisory lock plus a pending-row check keeps a
+    double-click (or two tabs) from leaving duplicate live invitations for one email.
+    """
+    normalized = normalize_email(email)
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"staff-invite:{session['clinic_id']}"})
+    pending = db.execute(text("""
+        SELECT 1 FROM staff_invitations
+        WHERE clinic_id = :clinic_id AND intended_normalized_email = :email
+          AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+    """), {"clinic_id": session["clinic_id"], "email": normalized}).scalar_one_or_none()
+    if pending is not None:
+        raise _error("CONFLICT", "An invitation for this email is already pending. Cancel it or issue a new link from the pending list.", status.HTTP_409_CONFLICT)
+    token = create_staff_invitation(db, session["clinic_id"], session["user_id"], email, role_name=role_name)
+    db.execute(text("""
+        INSERT INTO notifications (clinic_id, user_id, kind, title, body)
+        VALUES (:clinic_id, :user_id, 'staff.invitation_sent', 'Staff invitation created', :body)
+    """), {"clinic_id": session["clinic_id"], "user_id": session["user_id"], "body": f"Invitation link created for {normalized}. Share the setup link with them."})
+    setup_url = f"{get_settings().public_app_url.rstrip('/')}/setup/staff?token={token}"
+    return {"setup_url": setup_url, "email": normalized, "role_name": role_name, "expires_in_seconds": 24 * 60 * 60}
+
+
 @router.post("/invitations", status_code=status.HTTP_201_CREATED)
 def create_invitation(payload: StaffInvitationCreate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
     _validate_origin(request)
@@ -171,14 +196,29 @@ def create_invitation(payload: StaffInvitationCreate, request: Request, db: Sess
         raise _error("CSRF_INVALID", "The CSRF token is invalid.", status.HTTP_403_FORBIDDEN) from exc
     except ForbiddenError as exc:
         raise _error("FORBIDDEN", "You do not have permission to invite staff.", status.HTTP_403_FORBIDDEN) from exc
-    token = create_staff_invitation(db, session["clinic_id"], session["user_id"], payload.email)
-    db.execute(text("""
-        INSERT INTO notifications (clinic_id, user_id, kind, title, body)
-        VALUES (:clinic_id, :user_id, 'staff.invitation_sent', 'Staff invitation sent', :body)
-    """), {"clinic_id": session["clinic_id"], "user_id": session["user_id"], "body": f"An invitation has been sent to {payload.email}."})
+    data = _issue_invitation(db, session, payload.email, payload.role_name)
     db.commit()
-    setup_url = f"{get_settings().public_app_url.rstrip('/')}/setup/staff?token={token}"
-    return {"data": {"setup_url": setup_url, "expires_in_seconds": 24 * 60 * 60}, "meta": {"request_id": request.state.request_id}}
+    return {"data": data, "meta": {"request_id": request.state.request_id}}
+
+
+@router.post("/invitations/{invitation_id}/reissue", status_code=status.HTTP_201_CREATED)
+def reissue_invitation(invitation_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Replace a pending/expired invitation: revoke the old row, then issue a fresh link."""
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
+    row = db.execute(text("""
+        SELECT id, intended_normalized_email, intended_role, consumed_at
+        FROM staff_invitations
+        WHERE clinic_id = :clinic_id AND id = :id
+    """), {"clinic_id": session["clinic_id"], "id": invitation_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Invitation not found.", status.HTTP_404_NOT_FOUND)
+    if row["consumed_at"] is not None:
+        raise _error("CONFLICT", "This invitation has already been accepted.", status.HTTP_409_CONFLICT)
+    db.execute(text("UPDATE staff_invitations SET revoked_at = now() WHERE id = :id AND consumed_at IS NULL AND revoked_at IS NULL"), {"id": invitation_id})
+    data = _issue_invitation(db, session, row["intended_normalized_email"], row["intended_role"])
+    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.invitation_reissue", entity_type="staff_invitation", entity_id=invitation_id, outcome="success", request_id=UUID(request.state.request_id))
+    db.commit()
+    return {"data": data, "meta": {"request_id": request.state.request_id}}
 
 
 @router.get("/invitations")
@@ -192,14 +232,14 @@ def invitation_list(request: Request, limit: int = Query(default=50, ge=1, le=10
     except ForbiddenError as exc:
         raise _error("FORBIDDEN", "You do not have permission to view invitations.", status.HTTP_403_FORBIDDEN) from exc
     rows = db.execute(text("""
-        SELECT id, intended_normalized_email AS email,
+        SELECT id, intended_normalized_email AS email, intended_role AS role_name,
                CASE
                    WHEN consumed_at IS NOT NULL THEN 'consumed'
                    WHEN revoked_at IS NOT NULL THEN 'revoked'
                    WHEN expires_at <= now() THEN 'expired'
                    ELSE 'pending'
                END AS status,
-               created_at
+               created_at, expires_at
         FROM staff_invitations
         WHERE clinic_id = :clinic_id
         ORDER BY created_at DESC

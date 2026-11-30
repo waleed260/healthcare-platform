@@ -67,7 +67,7 @@ def list_access_requests(request: Request, status_filter: str = Query(default="p
 
 @admin_router.post("/{request_id}/approve", status_code=status.HTTP_201_CREATED)
 def approve_request_endpoint(request_id: UUID, payload: AccessRequestApprove, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
-    session = _write_authorized(request, db, session_token, "staff.manage", csrf_token)
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
     clinic_id = session["clinic_id"]
     try:
         token = approve_access_request(db, clinic_id, session["user_id"], request_id,
@@ -83,7 +83,7 @@ def approve_request_endpoint(request_id: UUID, payload: AccessRequestApprove, re
 
 @admin_router.post("/{request_id}/reject")
 def reject_request_endpoint(request_id: UUID, payload: AccessRequestReject, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
-    session = _write_authorized(request, db, session_token, "staff.manage", csrf_token)
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
     clinic_id = session["clinic_id"]
     try:
         reject_access_request(db, clinic_id, session["user_id"], request_id,

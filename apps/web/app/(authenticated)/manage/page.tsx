@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, errorMessage, label, money, patch, post, writeHeaders } from "../_lib/client";
 import Drawer from "../_lib/drawer";
@@ -16,7 +16,8 @@ type StaffUser = { id: string; display_name: string; normalized_email: string; s
 type Role = { id: string; name: string; is_system: boolean; permissions: { code: string }[] };
 type Specialty = { id: string; code: string; name: string; description: string | null; enabled?: boolean; status?: string };
 type Upgrade = { id: string; kind: string; target_code: string; message: string | null; status: string; decision_note: string | null; created_at: string };
-type Invitation = { id: string; email: string; status: string; created_at: string };
+type Invitation = { id: string; email: string; role_name?: string | null; status: string; created_at: string; expires_at?: string | null };
+type InvitationLink = { setup_url: string; email: string; role_name: string };
 type AccessRequest = { id: string; email: string; display_name: string | null; requested_role: string | null; reason: string | null; status: string; created_at: string; decided_at: string | null; version: number };
 type FeatureLimit = { feature: string; current_usage: number; limit_value: number };
 type Subscription = { id: string; code: string; name: string; status: string; starts_at: string | null; ends_at: string | null } | null;
@@ -32,6 +33,10 @@ type Tab = (typeof TABS)[number]["id"];
 const TAB_IDS: readonly Tab[] = TABS.map((t) => t.id);
 
 const SERVICE_CATEGORIES = ["General", "Skin", "Hair", "Dental", "Dermatology", "Laser", "Injectable", "Surgery", "Consultation", "Lab", "Imaging"];
+
+// Must match the backend StaffInvitationCreate allowlist (owner/manager excluded).
+const INVITABLE_ROLES = ["receptionist", "doctor", "website_editor"] as const;
+const INVITE_STATUS_TONE: Record<string, string> = { pending: "contacted", consumed: "paid", expired: "void", revoked: "void" };
 
 export default function ManagePage() {
   const clinicCurrency = useClinicCurrency();
@@ -67,6 +72,12 @@ export default function ManagePage() {
   const [roleDrawer, setRoleDrawer] = useState(false);
   const [editRole, setEditRole] = useState<Role | null>(null);
   const [allPermissions, setAllPermissions] = useState<{ code: string; description: string }[]>([]);
+
+  const [inviteLink, setInviteLink] = useState<InvitationLink | null>(null);
+  const [inviteRole, setInviteRole] = useState<string>("receptionist");
+  const [inviting, setInviting] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const inviteLinkInput = useRef<HTMLInputElement>(null);
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [serviceFilter, setServiceFilter] = useState<string>("all");
@@ -235,24 +246,63 @@ export default function ManagePage() {
 
   // ── Staff ──
 
-  function handleInvite(event: FormEvent<HTMLFormElement>) {
+  function showInviteLink(link: InvitationLink) {
+    setCopyState("idle");
+    setInviteLink(link);
+  }
+
+  function closeInviteLink() {
+    // The raw setup token must not outlive the dialog that displayed it.
+    setInviteLink(null);
+    setCopyState("idle");
+  }
+
+  async function copyInviteLink() {
+    const url = inviteLink?.setup_url;
+    if (!url) return;
+    try {
+      if (!window.isSecureContext || !navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(url);
+      setCopyState("copied");
+    } catch {
+      // Keep the link on screen and pre-select it so it can still be copied by hand.
+      setCopyState("failed");
+      inviteLinkInput.current?.focus();
+      inviteLinkInput.current?.select();
+    }
+  }
+
+  async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inviting) return;
     const form = new FormData(event.currentTarget);
-    setBusy(true); setError(null);
-    post<{ setup_url: string }>("/api/v1/staff/invitations", { email: field(form, "email") })
-      .then(async (result) => {
-        const url = result?.setup_url ?? "";
-        if (url) {
-          try { await navigator.clipboard.writeText(url); } catch { /* clipboard unavailable */ }
-          toast.success(`Invitation sent. Setup link${url ? " copied to clipboard." : " created."}`);
-        } else {
-          toast.success("Invitation sent.");
-        }
-        setStaffDrawer(false);
-        await load();
-      })
-      .catch((reason) => { toast.error(errorMessage(reason, "The invitation could not be sent.")); })
-      .finally(() => { setBusy(false); });
+    setInviting(true); setError(null);
+    try {
+      const result = await post<{ setup_url: string; email: string; role_name: string }>("/api/v1/staff/invitations", { email: field(form, "email"), role_name: inviteRole });
+      if (!result?.setup_url) throw new Error("The server did not return a setup link. Please try again.");
+      setStaffDrawer(false);
+      showInviteLink({ setup_url: result.setup_url, email: result.email, role_name: result.role_name });
+      toast.success("Invitation created. Copy the setup link to share it.");
+      await load();
+    } catch (reason) {
+      // Leave the form open so the address and role are not lost on failure.
+      toast.error(errorMessage(reason, "The invitation could not be created."));
+    } finally { setInviting(false); }
+  }
+
+  async function reissueInvitation(inv: Invitation) {
+    const ok = await confirm({ message: `Create a fresh setup link for ${inv.email}? The previous link stops working.`, confirmLabel: "New link" });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const result = await post<{ setup_url: string; email: string; role_name: string }>(`/api/v1/staff/invitations/${inv.id}/reissue`);
+      if (!result?.setup_url) throw new Error("The server did not return a setup link. Please try again.");
+      showInviteLink({ setup_url: result.setup_url, email: result.email, role_name: result.role_name });
+      toast.success("New invitation link created.");
+      await load();
+    } catch (reason) {
+      toast.error(errorMessage(reason, "A new link could not be created."));
+    } finally { setBusy(false); }
   }
 
   async function revokeInvitation(invitationId: string) {
@@ -340,13 +390,18 @@ export default function ManagePage() {
     if (!approveReq) return;
     const form = new FormData(event.currentTarget);
     const roleName = field(form, "role_name");
+    const requested = approveReq;
     setBusy(true); setError(null);
-    post<{ setup_url: string }>(`/api/v1/staff/access-requests/${approveReq.id}/approve`, { expected_version: approveReq.version, role_name: roleName })
+    post<{ setup_url: string }>(`/api/v1/staff/access-requests/${requested.id}/approve`, { expected_version: requested.version, role_name: roleName })
       .then(async (result) => {
         const url = result?.setup_url ?? "";
-        if (url) { try { await navigator.clipboard.writeText(url); } catch { /* clipboard unavailable */ } }
-        toast.success(`Approved. Invitation link${url ? " copied to clipboard." : " created."}`);
         setApproveReq(null);
+        if (url) {
+          showInviteLink({ setup_url: url, email: requested.email, role_name: roleName });
+          toast.success("Access approved. Copy the setup link to share it.");
+        } else {
+          toast.error("Access was approved but no setup link came back. Issue a new link from the invitations list.");
+        }
         await load();
       })
       .catch((reason) => { toast.error(errorMessage(reason, "The request could not be approved.")); })
@@ -362,8 +417,6 @@ export default function ManagePage() {
     );
   }
 
-  const systemRoles = useMemo(() => roles.filter((r) => r.is_system), [roles]);
-  const pendingInvites = invitations.filter((i) => i.status === "pending");
 
   // ── Render ──
   return <main className="workspace-page manage-page">
@@ -420,18 +473,22 @@ export default function ManagePage() {
     {tab === "staff" && <section className="surface-card">
       <div className="surface-card-heading"><div><p className="eyebrow">TEAM</p><h2>Invite, don&#39;t share logins.</h2></div>{can("staff.manage") && <button className="button button-primary" onClick={() => setStaffDrawer(true)}>Invite staff <span>＋</span></button>}</div>
 
-      {pendingInvites.length > 0 && <div className="manage-page-pending-invites">
-        <p className="eyebrow manage-page-invites-head">PENDING INVITATIONS</p>
+      {invitations.length > 0 && <div className="manage-page-pending-invites">
+        <p className="eyebrow manage-page-invites-head">INVITATIONS</p>
         <div className="invoice-list">
-          {pendingInvites.map((inv) => <article className="invoice-row" key={inv.id}>
+          {invitations.map((inv) => <article className="invoice-row" key={inv.id}>
             <div className="invoice-mark manage-page-invite-mark">✉</div>
             <div className="invoice-main">
               <h3>{inv.email}</h3>
-              <small>Invited {new Date(inv.created_at).toLocaleDateString()}</small>
+              <small>
+                {inv.role_name ? `${label(inv.role_name)} · ` : ""}Invited {new Date(inv.created_at).toLocaleDateString()}
+                {inv.status === "pending" && inv.expires_at ? ` · expires ${new Date(inv.expires_at).toLocaleString()}` : ""}
+              </small>
             </div>
             <div className="invoice-actions">
-              <span className="pipeline-status status-contacted">Pending</span>
-              {can("staff.manage") && <button className="text-control" disabled={busy} onClick={() => void revokeInvitation(inv.id)}>Cancel</button>}
+              <span className={`pipeline-status status-${INVITE_STATUS_TONE[inv.status] ?? "void"}`}>{label(inv.status)}</span>
+              {can("staff.manage") && (inv.status === "pending" || inv.status === "expired") && <button className="text-control" disabled={busy} onClick={() => void reissueInvitation(inv)}>New link</button>}
+              {can("staff.manage") && inv.status === "pending" && <button className="text-control" disabled={busy} onClick={() => void revokeInvitation(inv.id)}>Cancel</button>}
             </div>
           </article>)}
         </div>
@@ -646,19 +703,43 @@ export default function ManagePage() {
           <span className="drawer-note">required</span>
           <input name="email" type="email" required placeholder="doctor@clinic.com" />
         </label>
-        <p className="drawer-note">An invitation link will be generated and copied to your clipboard. Roles and branch scopes can be assigned after the staff member accepts.</p>
-        <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Sending…" : "Send invitation"} <span>→</span></button>
+        <label>Role
+          <select name="role_name" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+            {INVITABLE_ROLES.map((role) => <option key={role} value={role}>{label(role)}</option>)}
+          </select>
+        </label>
+        <p className="drawer-note">A one-time setup link is generated and shown here so you can copy and share it. Owner and manager roles are assigned from the staff drawer after the member accepts.</p>
+        <button className="button button-primary" type="submit" disabled={inviting}>{inviting ? "Creating…" : "Create invitation"} <span>→</span></button>
       </form>
+    </Drawer>
+
+    {/* ═══ INVITE LINK DIALOG ═══ */}
+    <Drawer open={!!inviteLink} onClose={closeInviteLink} title="Invitation link ready" subtitle="SHARE SETUP LINK">
+      {inviteLink && <div className="drawer-form">
+        <p className="drawer-note"><strong>Invitation created</strong> — copy this setup link and send it to the team member.</p>
+        <div className="staff-info">
+          <p className="drawer-note">{inviteLink.email}</p>
+          <p className="drawer-note">Role on acceptance: <strong>{label(inviteLink.role_name)}</strong></p>
+        </div>
+        <label>Setup link
+          <input ref={inviteLinkInput} readOnly value={inviteLink.setup_url} onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} className="manage-page-invite-url" />
+        </label>
+        <button className="button button-primary" type="button" onClick={() => void copyInviteLink()}>Copy link</button>
+        {copyState === "copied" && <p className="drawer-note" role="status">Link copied to clipboard.</p>}
+        {copyState === "failed" && <p className="drawer-note" role="status">Couldn&#39;t copy automatically. The link is selected — press Ctrl+C (⌘C on Mac) to copy it.</p>}
+        <p className="drawer-note">This link expires 24 hours after creation and works once. If it is lost, use “New link” on the invitation — the old link stops working.</p>
+        <button className="button button-secondary" type="button" onClick={closeInviteLink}>Done</button>
+      </div>}
     </Drawer>
 
     {/* ═══ APPROVE ACCESS REQUEST DRAWER ═══ */}
     <Drawer open={!!approveReq} onClose={() => setApproveReq(null)} title={approveReq ? `Approve ${approveReq.email}` : "Approve request"} subtitle="GRANT ACCESS">
       {approveReq && <form className="drawer-form" id="approve-form" onSubmit={handleApprove}>
-        <p className="drawer-note">Choose the role this person will get. Approving issues a secure invitation link (copied to your clipboard); they set their own password when they accept. You can refine roles and branch scopes afterwards.</p>
+        <p className="drawer-note">Choose the role this person will get. Approving generates a secure setup link that appears in the invitation dialog for you to copy and share; they set their own password when they accept. You can refine roles and branch scopes afterwards.</p>
         <label>Role
           <span className="drawer-note">required</span>
           <select name="role_name" required defaultValue="receptionist">
-            {systemRoles.map((r) => <option key={r.id} value={r.name}>{label(r.name)}</option>)}
+            {INVITABLE_ROLES.map((role) => <option key={role} value={role}>{label(role)}</option>)}
           </select>
         </label>
         {approveReq.reason && <p className="drawer-note">Reason given: {approveReq.reason}</p>}

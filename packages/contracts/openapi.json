@@ -10,8 +10,11 @@
             "type": "integer"
           },
           "role_name": {
-            "maxLength": 100,
-            "minLength": 1,
+            "enum": [
+              "receptionist",
+              "doctor",
+              "website_editor"
+            ],
             "title": "Role Name",
             "type": "string"
           }
@@ -8140,6 +8143,16 @@
             "maxLength": 320,
             "minLength": 3,
             "title": "Email",
+            "type": "string"
+          },
+          "role_name": {
+            "default": "receptionist",
+            "enum": [
+              "receptionist",
+              "doctor",
+              "website_editor"
+            ],
+            "title": "Role Name",
             "type": "string"
           }
         },
@@ -36338,6 +36351,84 @@
           }
         },
         "summary": "Invitation Revoke",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/api/v1/staff/invitations/{invitation_id}/reissue": {
+      "post": {
+        "description": "Replace a pending/expired invitation: revoke the old row, then issue a fresh link.",
+        "operationId": "reissue_invitation_api_v1_staff_invitations__invitation_id__reissue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "healthcare_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Healthcare Session"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reissue Invitation Api V1 Staff Invitations  Invitation Id  Reissue Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reissue Invitation",
         "tags": [
           "staff"
         ]

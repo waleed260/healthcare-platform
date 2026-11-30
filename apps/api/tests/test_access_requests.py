@@ -197,7 +197,10 @@ def test_approve_issues_invitation_with_chosen_role_and_marks_request(clinics):
         db.close()
 
 
-def test_approve_rejects_unknown_role(clinics):
+@pytest.mark.parametrize("role", ["owner", "manager", "platform_admin", "admin.superuser", "superuser", "front desk"])
+def test_approve_rejects_elevated_and_unknown_roles(clinics, role):
+    """Owner/manager/platform/arbitrary roles cannot be granted through approval,
+    and a rejected approval leaves no invitation behind (checked before any write)."""
     cid, admin = clinics["alpha"]["clinic_id"], clinics["alpha"]["admin_id"]
     email = f"badrole-{uuid4()}@example.test"
     db = clinics["_Session"]()
@@ -206,11 +209,16 @@ def test_approve_rejects_unknown_role(clinics):
         req_id = _pending_id(db, cid, email)
         set_tenant_context(db, cid, admin)
         with pytest.raises(AccessRequestError) as exc:
-            approve_access_request(db, cid, admin, req_id, role_name="superuser", expected_version=1)
+            approve_access_request(db, cid, admin, req_id, role_name=role, expected_version=1)
         assert exc.value.http_status == 400
         db.rollback()
     finally:
         db.close()
+    with clinics["_admin_engine"].begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM staff_invitations WHERE clinic_id = :c AND intended_normalized_email = :e"),
+                            {"c": cid, "e": normalize_email(email)}).scalar_one() == 0
+        assert conn.execute(text("SELECT status FROM access_requests WHERE clinic_id = :c AND normalized_email = :e"),
+                            {"c": cid, "e": normalize_email(email)}).scalar_one() == "pending"
 
 
 def test_cannot_decide_an_already_decided_request(clinics):
@@ -264,7 +272,7 @@ def test_approve_then_accept_creates_member_with_approved_role(clinics):
         _submit(db, cid, email)
         req_id = _pending_id(db, cid, email)
         set_tenant_context(db, cid, admin)
-        token = approve_access_request(db, cid, admin, req_id, role_name="manager", expected_version=1)
+        token = approve_access_request(db, cid, admin, req_id, role_name="doctor", expected_version=1)
         db.commit()
     finally:
         db.close()
@@ -277,7 +285,7 @@ def test_approve_then_accept_creates_member_with_approved_role(clinics):
     with clinics["_admin_engine"].begin() as conn:
         role_name = conn.execute(text("SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :u AND ur.clinic_id = :c"),
                                  {"u": new_user_id, "c": cid}).scalar_one()
-        assert role_name == "manager"
+        assert role_name == "doctor"
         member_clinic = conn.execute(text("SELECT clinic_id FROM users WHERE id = :u"), {"u": new_user_id}).scalar_one()
         assert member_clinic == cid, "New member must belong only to the approving clinic"
         conn.execute(text("SET LOCAL session_replication_role = 'replica'"))

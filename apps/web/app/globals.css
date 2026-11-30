@@ -2247,3 +2247,4 @@ legend{font-size:var(--text-xs)}
   .admin-page .inv-stat strong{font-size:24px}
   .admin-page .inv-row{gap:12px}
 }
+.manage-page-invite-url{font:12px 'DM Mono',monospace;word-break:break-all;letter-spacing:0}
