@@ -13,7 +13,8 @@
             "enum": [
               "receptionist",
               "doctor",
-              "website_editor"
+              "website_editor",
+              "manager"
             ],
             "title": "Role Name",
             "type": "string"
@@ -8165,7 +8166,8 @@
             "enum": [
               "receptionist",
               "doctor",
-              "website_editor"
+              "website_editor",
+              "manager"
             ],
             "title": "Role Name",
             "type": "string"
@@ -36371,6 +36373,84 @@
         ]
       }
     },
+    "/api/v1/staff/invitations/{invitation_id}/permanent": {
+      "delete": {
+        "description": "Remove a closed (revoked or expired) invitation from the list. Pending invitations must be\ncancelled first and accepted ones are kept; the audit event preserves the history.",
+        "operationId": "invitation_delete_api_v1_staff_invitations__invitation_id__permanent_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "healthcare_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Healthcare Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Invitation Delete Api V1 Staff Invitations  Invitation Id  Permanent Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Invitation Delete",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
     "/api/v1/staff/invitations/{invitation_id}/reissue": {
       "post": {
         "description": "Replace a pending/expired invitation: revoke the old row, then issue a fresh link.",
@@ -36657,6 +36737,7 @@
     },
     "/api/v1/staff/roles/{role_id}": {
       "delete": {
+        "description": "Delete a custom role (its holders lose it), or reset a customised built-in role:\nholders move back to the shared default and the clinic copy is removed.",
         "operationId": "role_delete_api_v1_staff_roles__role_id__delete",
         "parameters": [
           {
@@ -36732,6 +36813,7 @@
         ]
       },
       "patch": {
+        "description": "Rename a custom role and/or replace any role's permissions. A shared system role is\nnever edited in place: the clinic gets its own copy and its assignments move onto it.",
         "operationId": "role_update_api_v1_staff_roles__role_id__patch",
         "parameters": [
           {
@@ -36909,6 +36991,92 @@
       }
     },
     "/api/v1/staff/users/{user_id}": {
+      "delete": {
+        "description": "Permanently delete a removed staff member. Without history the row is deleted; with history\n(appointments, invoices, notes...) the login is scrubbed and the row kept, so those records\nstill show who did them, and the person leaves the Removed staff list.",
+        "operationId": "user_delete_api_v1_staff_users__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Expected Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "healthcare_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Healthcare Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response User Delete Api V1 Staff Users  User Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Delete",
+        "tags": [
+          "staff"
+        ]
+      },
       "get": {
         "operationId": "user_detail_api_v1_staff_users__user_id__get",
         "parameters": [
