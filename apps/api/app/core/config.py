@@ -51,7 +51,8 @@ class Settings(BaseSettings):
     supabase_private_bucket: str = "private-healthcare"
     supabase_public_bucket: str = "public-healthcare"
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
+    # hide_input_in_errors: a failed validation must never echo secrets into logs.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True, hide_input_in_errors=True)
 
     @property
     def allowed_origins(self) -> set[str]:
