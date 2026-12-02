@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.db.tenant import set_platform_context, set_tenant_context
 from app.modules.audit.service import record_event
-from app.modules.governance.schemas import AnnouncementCreate, AnnouncementUpdate, ClinicCreate, ClinicLifecycleUpdate, PlanCreate, PlanLimitUpdate, PlanUpdate, PlatformClinicUpdate, PlatformSupportAccessCreate, RetentionPolicyAssign, RetentionPolicyCreate, TenantIsolationCheck
+from app.modules.governance.schemas import AnnouncementCreate, AnnouncementUpdate, ClinicCreate, ClinicLifecycleUpdate, PlanCreate, PlanLimitUpdate, PlanUpdate, PlatformClinicUpdate, RetentionPolicyAssign, RetentionPolicyCreate, TenantIsolationCheck
 from app.modules.governance.service import ClinicCreateError, create_clinic_and_owner_invitation
 from app.modules.identity.routes import _error, _session_or_401, _set_session_cookies, _validate_origin
 from app.modules.identity.service import SessionError, rotate_session, verify_csrf
@@ -100,43 +100,6 @@ def support_access_list(request: Request, db: Session = Depends(get_db), session
     """)).mappings().all()
     db.commit()
     return {"data": [dict(row) for row in rows], "meta": {"request_id": request.state.request_id, "limit": 100}}
-
-
-@router.post("/support-access", status_code=status.HTTP_201_CREATED)
-def support_access_platform_create(payload: PlatformSupportAccessCreate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
-    session = _write(db, request, session_token, csrf_token)
-    if payload.requested_by_user_id == payload.approved_by_user_id:
-        raise _error("APPROVAL_REQUIRED", "Support access requires a separate approver.", status.HTTP_403_FORBIDDEN)
-    clinic_exists = db.execute(text("SELECT 1 FROM clinics WHERE id = :clinic_id AND archived_at IS NULL"), {"clinic_id": payload.clinic_id}).scalar_one_or_none()
-    if clinic_exists is None:
-        raise _error("NOT_FOUND", "Clinic not found.", status.HTTP_404_NOT_FOUND)
-    valid_users = db.execute(text("""
-        SELECT u.id,
-               EXISTS (
-                   SELECT 1 FROM user_roles ur
-                   JOIN role_permissions rp ON rp.role_id = ur.role_id
-                   WHERE ur.clinic_id = u.clinic_id AND ur.user_id = u.id
-                     AND rp.permission_code = 'admin.support.access'
-               ) AS can_approve
-        FROM users u
-        WHERE u.clinic_id = :clinic_id
-          AND u.id IN (:requested_by_user_id, :approved_by_user_id)
-          AND u.status = 'active' AND u.archived_at IS NULL
-    """), {"clinic_id": payload.clinic_id, "requested_by_user_id": payload.requested_by_user_id, "approved_by_user_id": payload.approved_by_user_id}).mappings().all()
-    by_id = {row["id"]: row for row in valid_users}
-    if len(by_id) != 2 or not by_id[payload.approved_by_user_id]["can_approve"]:
-        raise _error("APPROVAL_REQUIRED", "The requester and approver must be active clinic users, and the approver must be authorized.", status.HTTP_403_FORBIDDEN)
-    result = db.execute(text("""
-        INSERT INTO support_access_sessions
-          (clinic_id, requested_by_user_id, approved_by_user_id, reason, permissions, starts_at, expires_at)
-        VALUES (:clinic_id, :requested_by_user_id, :approved_by_user_id, :reason,
-                CAST(:permissions AS jsonb), now(), now() + (:minutes * interval '1 minute'))
-        RETURNING id, clinic_id, requested_by_user_id, approved_by_user_id,
-                  reason, permissions, starts_at, expires_at, revoked_at
-    """), {"clinic_id": payload.clinic_id, "requested_by_user_id": payload.requested_by_user_id, "approved_by_user_id": payload.approved_by_user_id, "reason": payload.reason.strip(), "permissions": json.dumps(payload.permissions), "minutes": payload.expires_in_minutes}).mappings().one()
-    record_event(db, clinic_id=None, actor_user_id=session["user_id"], support_session_id=result["id"], action="admin.support_access.create", entity_type="support_access_session", entity_id=result["id"], outcome="success", request_id=UUID(request.state.request_id), metadata={"clinic_id": str(payload.clinic_id), "expires_in_minutes": payload.expires_in_minutes, "permission_count": len(payload.permissions)})
-    db.commit()
-    return {"data": dict(result), "meta": {"request_id": request.state.request_id}}
 
 
 @router.post("/support-access/{access_id}/revoke")

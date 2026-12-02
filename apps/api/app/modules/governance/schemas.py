@@ -102,22 +102,6 @@ class PlatformClinicUpdate(BaseModel):
     expected_version: int = Field(ge=1)
 
 
-class PlatformSupportAccessCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    clinic_id: UUID
-    requested_by_user_id: UUID
-    approved_by_user_id: UUID
-    reason: str = Field(min_length=10, max_length=1000)
-    permissions: list[str] = Field(min_length=1, max_length=20)
-    expires_in_minutes: int = Field(ge=1, le=60)
-
-    @field_validator("permissions")
-    @classmethod
-    def validate_permissions(cls, values: list[str]) -> list[str]:
-        return [validate_permission_code(value) for value in values]
-
-
 class RetentionPolicyCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
