@@ -197,11 +197,21 @@ def _start_session(db: Session, user: dict, ip_address: str, user_agent: str | N
         {"user_id": user["id"]},
     ).mappings().one()
     mfa_enrolled = bool(mfa_state["mfa_enrolled"])
-    # MFA is fully opt-in for every role, including platform admins: it is required
-    # only once a user has enrolled it themselves, and no role is force-enrolled at
-    # login. (Session durations below still track platform vs clinic via clinic_id.)
-    mfa_enrollment_required = False
-    mfa_required = mfa_enrolled
+    # Platform admins and clinic owners can reach every patient record of a clinic (or of
+    # all clinics), so they must enroll MFA before the session unlocks anything. Other roles
+    # keep MFA opt-in: required only once they have enrolled it themselves.
+    privileged = bool(user.get("is_platform_admin")) or (user["clinic_id"] is not None and db.execute(
+        text("""
+            SELECT EXISTS (
+                SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                WHERE ur.clinic_id = :clinic_id AND ur.user_id = :user_id
+                  AND r.name = 'owner' AND r.clinic_id IS NULL
+            )
+        """),
+        {"clinic_id": user["clinic_id"], "user_id": user["id"]},
+    ).scalar_one())
+    mfa_enrollment_required = privileged and not mfa_enrolled
+    mfa_required = mfa_enrolled or mfa_enrollment_required
     idle_duration = timedelta(minutes=30) if user["clinic_id"] is None else timedelta(hours=8)
     absolute_duration = timedelta(hours=24) if user["clinic_id"] is None else timedelta(days=7)
     db.execute(
