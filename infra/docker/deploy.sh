@@ -9,6 +9,8 @@ cd "$(dirname "$0")/../.."
 ENV_FILE="${1:-docker.env}"
 # Shell exports win over --env-file in compose interpolation; make the env file authoritative.
 unset APP_ENV SESSION_HMAC_KEY FIELD_ENCRYPTION_KEYS CSRF_ALLOWED_ORIGINS CORS_ORIGINS PUBLIC_APP_URL COOKIE_DOMAIN
+# Classic builder: Bake needs the buildx plugin, which this host does not have.
+export COMPOSE_BAKE=false
 fail() { printf 'deploy refused: %b\n' "$*" >&2; exit 1; }
 
 git fetch -q origin main
@@ -43,5 +45,12 @@ for _ in $(seq 1 60); do
   esac
   sleep 3
 done
+# Probe only once the container reports healthy, so the checks do not race API startup.
+api_id=$(docker compose --env-file "$ENV_FILE" ps -q api)
+for _ in $(seq 1 40); do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' "$api_id")" = healthy ] && break
+  sleep 3
+done
+[ "$(docker inspect -f '{{.State.Health.Status}}' "$api_id")" = healthy ] || { docker compose --env-file "$ENV_FILE" logs --tail 30 api; fail "api did not become healthy"; }
 bash infra/verify_deploy.sh http://127.0.0.1:8000
 echo "deployed $(git rev-parse --short HEAD) with APP_ENV=$(value APP_ENV)"
