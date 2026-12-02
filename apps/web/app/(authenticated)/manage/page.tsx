@@ -317,6 +317,15 @@ export default function ManagePage() {
     );
   }
 
+  async function deleteInvitation(invitationId: string) {
+    const ok = await confirm({ message: "Delete this invitation from the list? This cannot be undone.", danger: true });
+    if (!ok) return;
+    void run(
+      () => api(`/api/v1/staff/invitations/${invitationId}/permanent`, { method: "DELETE", headers: writeHeaders() }),
+      "Invitation deleted.", "The invitation could not be deleted."
+    );
+  }
+
   async function loadStaffDetail(user: StaffUser) {
     try {
       const [userRoles, userScopes] = await Promise.all([
@@ -518,6 +527,7 @@ export default function ManagePage() {
               <span className={`pipeline-status status-${INVITE_STATUS_TONE[inv.status] ?? "void"}`}>{label(inv.status)}</span>
               {can("staff.manage") && (inv.status === "pending" || inv.status === "expired") && <button className="text-control" disabled={busy} onClick={() => void reissueInvitation(inv)}>New link</button>}
               {can("staff.manage") && inv.status === "pending" && <button className="text-control" disabled={busy} onClick={() => void revokeInvitation(inv.id)}>Cancel</button>}
+              {can("staff.manage") && (inv.status === "revoked" || inv.status === "expired") && <button className="text-control" disabled={busy} onClick={() => void deleteInvitation(inv.id)}>Delete</button>}
             </div>
           </article>)}
         </div>

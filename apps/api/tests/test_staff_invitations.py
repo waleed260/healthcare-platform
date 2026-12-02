@@ -344,3 +344,41 @@ def test_reissue_of_another_clinics_invitation_is_not_found() -> None:
             conn.execute(text("DELETE FROM staff_invitations WHERE clinic_id = :c"), {"c": other_clinic})
             conn.execute(text("DELETE FROM clinics WHERE id = :c"), {"c": other_clinic})
         _cleanup(admin, seed)
+
+
+def test_delete_removes_only_closed_invitations() -> None:
+    admin_url, runtime_url = _urls()
+    admin = create_engine(admin_url)
+    seed = _seed(admin)
+    db = _runtime_session(runtime_url)
+    try:
+        _invite(db, seed, email="tidy@example.test")
+        db.commit()
+        set_tenant_context(db, seed["clinic_id"])
+        invitation_id = db.execute(text("SELECT id FROM staff_invitations WHERE clinic_id = :cid"), {"cid": seed["clinic_id"]}).scalar_one()
+
+        # A pending invitation must be cancelled before it can be deleted.
+        with pytest.raises(HTTPException) as pending:
+            staff_routes.invitation_delete(invitation_id, _request(), db=db, session_token=seed["owner_token"], csrf_token=_CSRF)
+        assert pending.value.status_code == 409
+        db.rollback()
+
+        with pytest.raises(HTTPException) as forbidden:
+            staff_routes.invitation_delete(invitation_id, _request(), db=db, session_token=seed["viewer_token"], csrf_token=_CSRF)
+        assert forbidden.value.status_code == 403
+        db.rollback()
+
+        staff_routes.invitation_revoke(invitation_id, _request(), db=db, session_token=seed["owner_token"], csrf_token=_CSRF)
+        result = staff_routes.invitation_delete(invitation_id, _request(), db=db, session_token=seed["owner_token"], csrf_token=_CSRF)
+        assert result["data"]["deleted"] is True
+
+        set_tenant_context(db, seed["clinic_id"])
+        assert db.execute(text("SELECT COUNT(*) FROM staff_invitations WHERE id = :id"), {"id": invitation_id}).scalar_one() == 0
+        listed = staff_routes.invitation_list(_request(), limit=50, db=db, session_token=seed["owner_token"])["data"]
+        assert all(row["id"] != invitation_id for row in listed)
+        db.commit()
+        with admin.begin() as conn:
+            assert conn.execute(text("SELECT COUNT(*) FROM audit_events WHERE entity_id = :id AND action = 'staff.invitation_delete'"), {"id": invitation_id}).scalar_one() == 1
+    finally:
+        db.close()
+        _cleanup(admin, seed)

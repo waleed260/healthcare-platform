@@ -468,6 +468,24 @@ def invitation_revoke(invitation_id: UUID, request: Request, db: Session = Depen
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
 
 
+@router.delete("/invitations/{invitation_id}/permanent")
+def invitation_delete(invitation_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Remove a closed (revoked or expired) invitation from the list. Pending invitations must be
+    cancelled first and accepted ones are kept; the audit event preserves the history."""
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
+    row = db.execute(text("""
+        DELETE FROM staff_invitations
+        WHERE clinic_id = :clinic_id AND id = :id AND consumed_at IS NULL
+          AND (revoked_at IS NOT NULL OR expires_at <= now())
+        RETURNING id, intended_role
+    """), {"clinic_id": session["clinic_id"], "id": invitation_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("CONFLICT", "Only cancelled or expired invitations can be deleted.", status.HTTP_409_CONFLICT)
+    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.invitation_delete", entity_type="staff_invitation", entity_id=invitation_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"role_name": row["intended_role"]})
+    db.commit()
+    return {"data": {"id": row["id"], "deleted": True}, "meta": {"request_id": request.state.request_id}}
+
+
 @router.get("/users/{user_id}/roles")
 def user_roles(user_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
     session = _authorized(db, session_token, "staff.read")
