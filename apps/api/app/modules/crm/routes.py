@@ -260,10 +260,9 @@ def patient_list(request: Request, search: str | None = Query(default=None, max_
 
 
 @router.post("/duplicate-candidates")
-def duplicate_candidates(payload: PatientCreate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
+def duplicate_candidates(payload: PatientCreate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
     """Return ranked possible matches before a staff member creates a patient."""
-    _validate_origin(request)
-    session = _authorized(db, session_token, "patient.read")
+    session = _write_authorized(db, request, session_token, "patient.read", csrf_token)
     normalized_email = _normalize_email(payload.email)
     normalized_phone = _normalize_phone(payload.phone)
     rows = db.execute(text(f"""

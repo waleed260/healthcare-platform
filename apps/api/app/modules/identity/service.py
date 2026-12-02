@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hmac
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import text
@@ -80,7 +80,12 @@ def normalize_email(email: str) -> str:
     return email.strip().casefold()
 
 
-def _record_failure(bucket_key: str) -> None:
+# Across all IPs: this many failures within the window lock the account for 15 minutes.
+ACCOUNT_FAILURE_THRESHOLD = 20
+ACCOUNT_FAILURE_WINDOW = timedelta(hours=1)
+
+
+def _record_failure(bucket_key: str, *, threshold: int = 5, window: timedelta | None = None) -> None:
     """Persist a failed-attempt increment in its OWN short transaction.
 
     The login route rolls back the request transaction whenever authentication
@@ -89,7 +94,8 @@ def _record_failure(bucket_key: str) -> None:
     the increment on an independent session. ``auth_rate_limit_buckets`` carries
     no ``clinic_id`` and no RLS policy, so it is safe to touch without tenant
     context. The atomic ``ON CONFLICT ... failure_count + 1`` upsert keeps
-    concurrent failures from losing increments.
+    concurrent failures from losing increments. With ``window`` the count restarts
+    once the first counted failure is older than the window.
     """
     from app.db.session import SessionLocal
 
@@ -101,14 +107,20 @@ def _record_failure(bucket_key: str) -> None:
                 INSERT INTO auth_rate_limit_buckets (bucket_key, failure_count, first_failure_at, updated_at)
                 VALUES (:bucket_key, 1, :now, :now)
                 ON CONFLICT (bucket_key) DO UPDATE SET
-                    failure_count = auth_rate_limit_buckets.failure_count + 1,
+                    failure_count = CASE WHEN auth_rate_limit_buckets.first_failure_at < :window_start
+                                         THEN 1 ELSE auth_rate_limit_buckets.failure_count + 1 END,
+                    first_failure_at = CASE WHEN auth_rate_limit_buckets.first_failure_at < :window_start
+                                            THEN :now ELSE auth_rate_limit_buckets.first_failure_at END,
                     locked_until = CASE
-                        WHEN auth_rate_limit_buckets.failure_count + 1 >= 5 THEN :locked_until
+                        WHEN auth_rate_limit_buckets.first_failure_at >= :window_start
+                             AND auth_rate_limit_buckets.failure_count + 1 >= :threshold THEN :locked_until
                         ELSE auth_rate_limit_buckets.locked_until
                     END,
                     updated_at = :now
             """),
-            {"bucket_key": bucket_key, "now": now, "locked_until": now + timedelta(minutes=15)},
+            {"bucket_key": bucket_key, "now": now, "locked_until": now + timedelta(minutes=15), "threshold": threshold,
+             # No window: every recorded failure counts (window starts at the epoch).
+             "window_start": now - window if window else datetime(1970, 1, 1, tzinfo=UTC)},
         )
         session.commit()
     except Exception:
@@ -135,7 +147,9 @@ def _clear_failure(db: Session, bucket_key: str) -> None:
 def authenticate(db: Session, email: str, password: str, ip_address: str, user_agent: str | None) -> LoginResult:
     normalized_email = normalize_email(email)
     bucket_key = hash_token(f"account:{normalized_email}:ip:{ip_address}")
-    if _is_locked(db, bucket_key):
+    # Per-account bucket: rotating IPs must not give unlimited guesses at one password.
+    account_key = hash_token(f"account:{normalized_email}")
+    if _is_locked(db, bucket_key) or _is_locked(db, account_key):
         raise AuthenticationError()
     user = db.execute(
         text("""
@@ -150,9 +164,11 @@ def authenticate(db: Session, email: str, password: str, ip_address: str, user_a
     ).mappings().one_or_none()
     if user is None or not verify_password(user["password_hash"], password):
         _record_failure(bucket_key)
+        _record_failure(account_key, threshold=ACCOUNT_FAILURE_THRESHOLD, window=ACCOUNT_FAILURE_WINDOW)
         raise AuthenticationError()
 
     _clear_failure(db, bucket_key)
+    _clear_failure(db, account_key)
     return _start_session(db, user, ip_address, user_agent)
 
 

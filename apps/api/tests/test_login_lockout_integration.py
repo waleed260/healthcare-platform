@@ -98,3 +98,61 @@ def test_failed_logins_persist_and_lock_despite_request_rollback() -> None:
             connection.execute(text("DELETE FROM auth_rate_limit_buckets WHERE bucket_key = :bucket_key"), {"bucket_key": bucket_key})
             connection.execute(text("DELETE FROM users WHERE id = :user_id"), {"user_id": user_id})
             connection.execute(text("DELETE FROM clinics WHERE id = :clinic_id"), {"clinic_id": clinic_id})
+
+
+def test_rotating_ips_still_lock_the_account() -> None:
+    admin_url, runtime_url = _database_urls()
+    admin = create_engine(admin_url)
+    runtime = create_engine(runtime_url)
+    runtime_session = sessionmaker(bind=runtime, autoflush=False, autocommit=False, expire_on_commit=False)
+    clinic_id, user_id = uuid4(), uuid4()
+    email = f"rotate-{user_id}@example.test"
+    account_key = hash_token(f"account:{normalize_email(email)}")
+    ips = [f"198.51.100.{n}" for n in range(1, 22)]
+    keys = [account_key] + [hash_token(f"account:{normalize_email(email)}:ip:{ip}") for ip in ips]
+
+    def attempt(password: str, ip: str):
+        session = runtime_session()
+        try:
+            result = authenticate(session, email, password, ip, "pytest")
+            session.commit()
+            return result
+        except AuthenticationError:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    try:
+        with admin.begin() as connection:
+            connection.execute(text("INSERT INTO clinics (id, name, slug) VALUES (:id, 'Rotation Synthetic', :slug)"), {"id": clinic_id, "slug": f"rotation-{clinic_id}"})
+            connection.execute(
+                text("INSERT INTO users (id, clinic_id, normalized_email, display_name, password_hash, status) VALUES (:id, :clinic_id, :email, 'Rotation User', :password_hash, 'active')"),
+                {"id": user_id, "clinic_id": clinic_id, "email": normalize_email(email), "password_hash": hash_password(_PASSWORD)},
+            )
+
+        # One wrong guess per IP never trips the per-IP bucket, but 20 in an hour lock the account.
+        for ip in ips[:20]:
+            with pytest.raises(AuthenticationError):
+                attempt("wrong-password", ip)
+        with pytest.raises(AuthenticationError):
+            attempt(_PASSWORD, ips[20])
+
+        # A count that started over an hour ago restarts instead of locking.
+        with admin.begin() as connection:
+            connection.execute(text("UPDATE auth_rate_limit_buckets SET locked_until = NULL, failure_count = 19, first_failure_at = :old WHERE bucket_key = :k"), {"old": utc_now() - timedelta(hours=2), "k": account_key})
+        with pytest.raises(AuthenticationError):
+            attempt("wrong-password", ips[20])
+        with runtime.connect() as connection:
+            row = connection.execute(text("SELECT failure_count, locked_until FROM auth_rate_limit_buckets WHERE bucket_key = :k"), {"k": account_key}).one()
+        assert row.failure_count == 1 and row.locked_until is None
+
+        assert attempt(_PASSWORD, ips[0]).user_id == user_id
+        with runtime.connect() as connection:
+            assert connection.execute(text("SELECT count(*) FROM auth_rate_limit_buckets WHERE bucket_key = :k"), {"k": account_key}).scalar_one() == 0
+    finally:
+        with admin.begin() as connection:
+            connection.execute(text("DELETE FROM sessions WHERE user_id = :user_id"), {"user_id": user_id})
+            connection.execute(text("DELETE FROM auth_rate_limit_buckets WHERE bucket_key = ANY(:keys)"), {"keys": keys})
+            connection.execute(text("DELETE FROM users WHERE id = :user_id"), {"user_id": user_id})
+            connection.execute(text("DELETE FROM clinics WHERE id = :clinic_id"), {"clinic_id": clinic_id})

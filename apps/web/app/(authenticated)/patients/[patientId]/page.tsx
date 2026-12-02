@@ -545,7 +545,7 @@ export default function PatientDetailPage() {
   async function downloadDocument(item: Document) {
     setDownloading(item.id);
     try {
-      const access = await api<{ access_token: string; expires_at: number }>(`/api/v1/documents/${item.id}/signed-access`, { method: "POST", credentials: "include" });
+      const access = await post<{ access_token: string; expires_at: number }>(`/api/v1/documents/${item.id}/signed-access`);
       const response = await fetch(`/api/v1/documents/${item.id}/download`, {
         credentials: "include",
         headers: { "X-Document-Access-Token": access.access_token, "X-Document-Expires": String(access.expires_at) },

@@ -64,8 +64,8 @@ def report_sources(request: Request, db: Session = Depends(get_db), session_toke
 
 
 @router.post("/run")
-def report_run_adhoc(payload: ReportConfig, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
-    session = _authorized(db, session_token, "report.read")
+def report_run_adhoc(payload: ReportConfig, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write_authorized(db, request, session_token, "report.read", csrf_token)
     _require_source_permission(db, session, payload.source)
     result = run_report(db, session["clinic_id"], payload)
     db.commit()
@@ -173,8 +173,8 @@ def _run_saved(db: Session, session: dict, report_id: UUID) -> tuple[dict, dict]
 
 
 @router.post("/{report_id}/run")
-def report_run_saved(report_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
-    session = _authorized(db, session_token, "report.read")
+def report_run_saved(report_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write_authorized(db, request, session_token, "report.read", csrf_token)
     row, result = _run_saved(db, session, report_id)
     db.commit()
     return {"data": {"report": {"id": row["id"], "name": row["name"]}, **result}, "meta": {"request_id": request.state.request_id}}
