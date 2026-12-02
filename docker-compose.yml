@@ -86,6 +86,7 @@ services:
       APP_ENV: ${APP_ENV:-local}
       DATABASE_URL: postgresql+psycopg://healthcare_runtime:${HEALTHCARE_RUNTIME_PASSWORD:-healthcare_runtime_dev}@db:5432/healthcare
       FIELD_ENCRYPTION_KEYS: ${FIELD_ENCRYPTION_KEYS:-l9E3deCfohbclkEMS8_mxCcgi-71x5H_f1f8sOmr1Jo=}
+      SESSION_HMAC_KEY: ${SESSION_HMAC_KEY:-local-development-session-hmac-key-change-me}
     volumes:
       - privatedata:/tmp/healthcare-private
       - publicdata:/tmp/healthcare-public

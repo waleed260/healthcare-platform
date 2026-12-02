@@ -119,3 +119,11 @@ def test_staging_accepts_private_keys_with_public_key_retired_for_rotation(monke
     monkeypatch.setenv("FIELD_ENCRYPTION_KEYS", f"{_PRIVATE_FERNET},{_PUBLIC_FERNET}")
     settings = Settings(app_env="staging", session_hmac_key="a-private-session-key")
     assert settings.field_encryption_keys == (_PRIVATE_FERNET, _PUBLIC_FERNET)
+
+
+def test_settings_errors_never_echo_secret_values(monkeypatch) -> None:
+    monkeypatch.setenv("FIELD_ENCRYPTION_KEYS", _PRIVATE_FERNET)
+    monkeypatch.delenv("SESSION_HMAC_KEY", raising=False)
+    with pytest.raises(ValueError) as error:
+        Settings(app_env="staging")
+    assert _PRIVATE_FERNET not in str(error.value) and _PRIVATE_FERNET[-12:] not in str(error.value)
