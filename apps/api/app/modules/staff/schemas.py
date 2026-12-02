@@ -3,11 +3,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# System roles a clinic owner may hand out through an invitation. Owner and manager
-# (audit/staff visibility) stay out; elevated access must be granted deliberately
-# from the staff drawer after acceptance.
-InvitableRole = Literal["receptionist", "doctor", "website_editor"]
-INVITABLE_ROLES: tuple[str, ...] = ("receptionist", "doctor", "website_editor")
+# System roles a clinic may hand out through an invitation. Owner stays out: ownership
+# is granted deliberately by an existing owner from the staff drawer after acceptance.
+InvitableRole = Literal["receptionist", "doctor", "website_editor", "manager"]
+INVITABLE_ROLES: tuple[str, ...] = ("receptionist", "doctor", "website_editor", "manager")
 
 
 class StaffInvitationCreate(BaseModel):

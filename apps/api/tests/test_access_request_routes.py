@@ -2,7 +2,7 @@
 
 The existing test_access_requests.py exercises the service functions directly; this
 file drives the route handlers so origin/CSRF/permission enforcement, the committed
-audit trail and the setup-link envelope are all covered end to end. Owner/manager and
+audit trail and the setup-link envelope are all covered end to end. Owner and
 platform roles are proven unassignable through approval (schema + service).
 """
 from __future__ import annotations
@@ -245,7 +245,7 @@ def test_failed_approve_leaves_no_partial_invitation(ctx):
     assert _invitations(ctx, email) == 0
 
 
-@pytest.mark.parametrize("role", ["owner", "manager", "platform_admin", "admin.superuser", "nonsense"])
+@pytest.mark.parametrize("role", ["owner", "platform_admin", "admin.superuser", "nonsense"])
 def test_approve_payload_rejects_elevated_and_arbitrary_roles(role):
     """The approve payload itself refuses any role outside the invitation allowlist,
     so a crafted request never reaches the handler."""
