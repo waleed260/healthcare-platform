@@ -18,7 +18,7 @@ from app.modules.identity.routes import _error, _session_or_401, _validate_origi
 from app.modules.identity.service import SessionError, create_manual_reset, create_staff_invitation, normalize_email, verify_csrf
 from app.modules.audit.service import record_event
 from app.modules.staff.schemas import BranchScopeCreate, ManualResetCreate, RoleAssignment, RoleCreate, RoleSetUpdate, RoleUpdate, StaffArchiveCommand, StaffInvitationCreate, StaffStatusUpdate
-from app.core.security import decode_cursor, encode_cursor
+from app.core.security import decode_cursor, encode_cursor, hash_password, new_opaque_token
 
 router = APIRouter(prefix="/api/v1/staff", tags=["staff"])
 
@@ -49,6 +49,15 @@ def _active_owner_count(db: Session, clinic_id: UUID) -> int:
     """), {"clinic_id": clinic_id}).scalar_one()
 
 
+# A shared system role this clinic has replaced with its own copy (see role_update).
+_NOT_OVERRIDDEN = "NOT EXISTS (SELECT 1 FROM roles o WHERE o.clinic_id = :clinic_id AND o.based_on_role_id = r.id)"
+
+
+def _reserved_role_name(db: Session, name: str) -> bool:
+    """Custom roles may not reuse a system role name: owner/manager/doctor carry behaviour by name."""
+    return db.execute(text("SELECT 1 FROM roles WHERE clinic_id IS NULL AND lower(name) = lower(:name)"), {"name": name.strip()}).scalar_one_or_none() is not None
+
+
 @router.get("/roles")
 def role_list(request: Request, cursor: str | None = Query(default=None, max_length=512), limit: int = Query(default=50, ge=1, le=100), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
     session = _authorized(db, session_token, "staff.read")
@@ -60,15 +69,16 @@ def role_list(request: Request, cursor: str | None = Query(default=None, max_len
         after_id = UUID(cursor_values["id"]) if cursor_values else None
     except (KeyError, TypeError, ValueError) as exc:
         raise _error("INVALID_INPUT", "The page cursor is invalid.", status.HTTP_400_BAD_REQUEST) from exc
-    rows = db.execute(text("""
-        SELECT r.id, r.name, r.is_system,
+    rows = db.execute(text(f"""
+        SELECT r.id, r.name, r.is_system, r.based_on_role_id IS NOT NULL AS customized,
                COALESCE(jsonb_agg(jsonb_build_object('code', p.code) ORDER BY p.code) FILTER (WHERE p.code IS NOT NULL), '[]'::jsonb) AS permissions
         FROM roles r
         LEFT JOIN role_permissions rp ON rp.role_id = r.id
         LEFT JOIN permissions p ON p.code = rp.permission_code
         WHERE (r.clinic_id IS NULL OR r.clinic_id = :clinic_id)
+          AND {_NOT_OVERRIDDEN}
           AND (:after_name IS NULL OR r.name > :after_name OR (r.name = :after_name AND r.id > :after_id))
-        GROUP BY r.id, r.name, r.is_system ORDER BY r.name, r.id
+        GROUP BY r.id, r.name, r.is_system, r.based_on_role_id ORDER BY r.name, r.id
         LIMIT :page_size
     """), {"clinic_id": session["clinic_id"], "after_name": after_name, "after_id": after_id, "page_size": limit + 1}).mappings().all()
     has_next = len(rows) > limit
@@ -81,7 +91,7 @@ def role_list(request: Request, cursor: str | None = Query(default=None, max_len
 @router.get("/permissions")
 def permission_list(request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
     session = _authorized(db, session_token, "staff.read")
-    rows = db.execute(text("SELECT code, description FROM permissions ORDER BY code")).mappings().all()
+    rows = db.execute(text("SELECT code, description FROM permissions WHERE code NOT LIKE 'admin.%' ORDER BY code")).mappings().all()
     db.commit()
     return {"data": [dict(row) for row in rows], "meta": {"request_id": request.state.request_id}}
 
@@ -92,6 +102,8 @@ def role_create(payload: RoleCreate, request: Request, db: Session = Depends(get
     invalid = [p for p in payload.permissions if p not in CLINIC_ASSIGNABLE_PERMISSIONS]
     if invalid:
         raise _error("INVALID_INPUT", f"Unknown or non-assignable permissions: {', '.join(invalid)}", status.HTTP_400_BAD_REQUEST)
+    if _reserved_role_name(db, payload.name):
+        raise _error("CONFLICT", "That name belongs to a built-in role. Edit the built-in role instead.", status.HTTP_409_CONFLICT)
     try:
         role_id = db.execute(text("""
             INSERT INTO roles (clinic_id, name, is_system) VALUES (:clinic_id, :name, false) RETURNING id
@@ -109,50 +121,83 @@ def role_create(payload: RoleCreate, request: Request, db: Session = Depends(get
 
 @router.patch("/roles/{role_id}")
 def role_update(role_id: UUID, payload: RoleUpdate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Rename a custom role and/or replace any role's permissions. A shared system role is
+    never edited in place: the clinic gets its own copy and its assignments move onto it."""
     session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
-    role = db.execute(text("SELECT id, clinic_id, name, is_system FROM roles WHERE id = :id AND (clinic_id = :clinic_id OR clinic_id IS NULL)"), {"id": role_id, "clinic_id": session["clinic_id"]}).mappings().one_or_none()
+    clinic_id = session["clinic_id"]
+    role = db.execute(text(f"""
+        SELECT r.id, r.clinic_id, r.name, r.is_system FROM roles r
+        WHERE r.id = :id AND (r.clinic_id = :clinic_id OR (r.clinic_id IS NULL AND {_NOT_OVERRIDDEN}))
+    """), {"id": role_id, "clinic_id": clinic_id}).mappings().one_or_none()
     if role is None:
         raise _error("NOT_FOUND", "Role not found.", status.HTTP_404_NOT_FOUND)
-    if role["is_system"]:
-        raise _error("FORBIDDEN", "System roles cannot be renamed. You can only change their permissions.", status.HTTP_403_FORBIDDEN)
-    if payload.name is not None:
-        try:
-            db.execute(text("UPDATE roles SET name = :name WHERE id = :id"), {"id": role_id, "name": payload.name.strip()})
-        except IntegrityError as exc:
-            db.rollback()
-            raise _error("CONFLICT", "A role with that name already exists.", status.HTTP_409_CONFLICT) from exc
+    if role["name"] == "owner":
+        raise _error("FORBIDDEN", "The owner role always has full access and cannot be edited.", status.HTTP_403_FORBIDDEN)
+    new_name = payload.name.strip() if payload.name is not None else role["name"]
+    if role["is_system"] and new_name != role["name"]:
+        raise _error("FORBIDDEN", "Built-in role names cannot be changed. You can change their permissions.", status.HTTP_403_FORBIDDEN)
     if payload.permissions is not None:
         invalid = [p for p in payload.permissions if p not in CLINIC_ASSIGNABLE_PERMISSIONS]
         if invalid:
             raise _error("INVALID_INPUT", f"Unknown or non-assignable permissions: {', '.join(invalid)}", status.HTTP_400_BAD_REQUEST)
-        db.execute(text("DELETE FROM role_permissions WHERE role_id = :role_id"), {"role_id": role_id})
-        for code in payload.permissions:
-            db.execute(text("INSERT INTO role_permissions (role_id, permission_code) VALUES (:role_id, :code)"), {"role_id": role_id, "code": code})
-        affected_users = db.execute(text("SELECT user_id FROM user_roles WHERE role_id = :role_id"), {"role_id": role_id}).scalars().all()
+    if new_name != role["name"]:
+        if _reserved_role_name(db, new_name):
+            raise _error("CONFLICT", "That name belongs to a built-in role.", status.HTTP_409_CONFLICT)
+        try:
+            db.execute(text("UPDATE roles SET name = :name WHERE id = :id AND clinic_id = :clinic_id"), {"id": role_id, "name": new_name, "clinic_id": clinic_id})
+        except IntegrityError as exc:
+            db.rollback()
+            raise _error("CONFLICT", "A role with that name already exists.", status.HTTP_409_CONFLICT) from exc
+    target_id = role_id
+    if role["clinic_id"] is None and payload.permissions is not None:
+        try:
+            target_id = db.execute(text("""
+                INSERT INTO roles (clinic_id, name, is_system, based_on_role_id)
+                VALUES (:clinic_id, :name, true, :base) RETURNING id
+            """), {"clinic_id": clinic_id, "name": role["name"], "base": role_id}).scalar_one()
+        except IntegrityError as exc:
+            db.rollback()
+            raise _error("CONFLICT", "A custom role already uses this built-in role's name. Rename or delete it first.", status.HTTP_409_CONFLICT) from exc
+        db.execute(text("UPDATE user_roles SET role_id = :copy WHERE clinic_id = :clinic_id AND role_id = :base"), {"copy": target_id, "clinic_id": clinic_id, "base": role_id})
+    if payload.permissions is not None:
+        db.execute(text("DELETE FROM role_permissions WHERE role_id = :role_id"), {"role_id": target_id})
+        for code in sorted(set(payload.permissions)):
+            db.execute(text("INSERT INTO role_permissions (role_id, permission_code) VALUES (:role_id, :code)"), {"role_id": target_id, "code": code})
+        affected_users = db.execute(text("SELECT user_id FROM user_roles WHERE clinic_id = :clinic_id AND role_id = :role_id"), {"clinic_id": clinic_id, "role_id": target_id}).scalars().all()
         for uid in affected_users:
             _revoke_user_sessions(db, uid)
-    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.role_update", entity_type="role", entity_id=role_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"name": payload.name, "permissions_changed": payload.permissions is not None})
-    final_perms = db.execute(text("SELECT permission_code AS code FROM role_permissions WHERE role_id = :role_id ORDER BY permission_code"), {"role_id": role_id}).mappings().all()
+    record_event(db, clinic_id=clinic_id, actor_user_id=session["user_id"], action="staff.role_update", entity_type="role", entity_id=target_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"name": new_name, "permissions_changed": payload.permissions is not None, "based_on_role_id": str(role_id) if target_id != role_id else None})
+    final_perms = db.execute(text("SELECT permission_code AS code FROM role_permissions WHERE role_id = :role_id ORDER BY permission_code"), {"role_id": target_id}).mappings().all()
     db.commit()
-    return {"data": {"id": role_id, "name": payload.name.strip() if payload.name else role["name"], "is_system": role["is_system"], "permissions": [dict(p) for p in final_perms]}, "meta": {"request_id": request.state.request_id}}
+    return {"data": {"id": target_id, "name": new_name, "is_system": role["is_system"], "customized": role["is_system"] and (target_id != role_id or role["clinic_id"] is not None), "permissions": [dict(p) for p in final_perms]}, "meta": {"request_id": request.state.request_id}}
 
 
 @router.delete("/roles/{role_id}")
 def role_delete(role_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Delete a custom role (its holders lose it), or reset a customised built-in role:
+    holders move back to the shared default and the clinic copy is removed."""
     session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
-    role = db.execute(text("SELECT id, clinic_id, name, is_system FROM roles WHERE id = :id AND clinic_id = :clinic_id"), {"id": role_id, "clinic_id": session["clinic_id"]}).mappings().one_or_none()
+    clinic_id = session["clinic_id"]
+    role = db.execute(text("SELECT id, name, is_system, based_on_role_id FROM roles WHERE id = :id AND clinic_id = :clinic_id"), {"id": role_id, "clinic_id": clinic_id}).mappings().one_or_none()
     if role is None:
-        raise _error("NOT_FOUND", "Role not found or is a system role.", status.HTTP_404_NOT_FOUND)
-    if role["is_system"]:
-        raise _error("FORBIDDEN", "System roles cannot be deleted.", status.HTTP_403_FORBIDDEN)
-    assigned = db.execute(text("SELECT COUNT(*) FROM user_roles WHERE role_id = :role_id"), {"role_id": role_id}).scalar_one()
-    if assigned > 0:
-        raise _error("CONFLICT", f"This role is assigned to {assigned} user(s). Remove all assignments first.", status.HTTP_409_CONFLICT)
+        raise _error("NOT_FOUND", "Role not found, or it is a built-in role that has not been customised.", status.HTTP_404_NOT_FOUND)
+    holders = db.execute(text("SELECT user_id FROM user_roles WHERE clinic_id = :clinic_id AND role_id = :role_id"), {"clinic_id": clinic_id, "role_id": role_id}).scalars().all()
+    if role["based_on_role_id"] is not None:
+        db.execute(text("""
+            INSERT INTO user_roles (clinic_id, user_id, role_id, assigned_by)
+            SELECT clinic_id, user_id, :base, :actor FROM user_roles
+            WHERE clinic_id = :clinic_id AND role_id = :role_id
+            ON CONFLICT DO NOTHING
+        """), {"base": role["based_on_role_id"], "actor": session["user_id"], "clinic_id": clinic_id, "role_id": role_id})
+    db.execute(text("DELETE FROM user_roles WHERE clinic_id = :clinic_id AND role_id = :role_id"), {"clinic_id": clinic_id, "role_id": role_id})
     db.execute(text("DELETE FROM role_permissions WHERE role_id = :role_id"), {"role_id": role_id})
-    db.execute(text("DELETE FROM roles WHERE id = :id"), {"id": role_id})
-    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.role_delete", entity_type="role", entity_id=role_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"name": role["name"]})
+    db.execute(text("DELETE FROM roles WHERE id = :id AND clinic_id = :clinic_id"), {"id": role_id, "clinic_id": clinic_id})
+    for uid in holders:
+        _revoke_user_sessions(db, uid)
+    action = "staff.role_reset" if role["based_on_role_id"] is not None else "staff.role_delete"
+    record_event(db, clinic_id=clinic_id, actor_user_id=session["user_id"], action=action, entity_type="role", entity_id=role_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"name": role["name"], "holders": len(holders)})
     db.commit()
-    return {"data": {"id": role_id, "deleted": True}, "meta": {"request_id": request.state.request_id}}
+    return {"data": {"id": role_id, "deleted": True, "reset_to": role["based_on_role_id"]}, "meta": {"request_id": request.state.request_id}}
 
 
 def _issue_invitation(db: Session, session: dict, email: str, role_name: str) -> dict:
@@ -288,7 +333,7 @@ def user_list(request: Request, cursor: str | None = Query(default=None, max_len
     rows = db.execute(text("""
         SELECT id, normalized_email, display_name, status, last_login_at, version, created_at, updated_at, archived_at
         FROM users
-        WHERE clinic_id = :clinic_id AND (archived_at IS NOT NULL) = :archived
+        WHERE clinic_id = :clinic_id AND (archived_at IS NOT NULL) = :archived AND deleted_at IS NULL
           AND (:after_name IS NULL OR display_name > :after_name OR (display_name = :after_name AND id > :after_id))
         ORDER BY display_name, id
         LIMIT :page_size
@@ -388,7 +433,7 @@ def user_status(user_id: UUID, payload: StaffStatusUpdate, request: Request, db:
 def _lifecycle_target(db: Session, session: dict, user_id: UUID) -> dict:
     """Load a staff member of the session's clinic for archive/restore; other clinics' users are 404."""
     target = db.execute(text("""
-        SELECT id, status, archived_at, version FROM users
+        SELECT id, status, archived_at, deleted_at, version FROM users
         WHERE clinic_id = :clinic_id AND id = :user_id
         FOR NO KEY UPDATE
     """), {"clinic_id": session["clinic_id"], "user_id": user_id}).mappings().one_or_none()
@@ -442,7 +487,7 @@ def user_restore(user_id: UUID, payload: StaffArchiveCommand, request: Request, 
     deliberate Reactivate plus a fresh sign-in; roles assigned before removal are kept."""
     session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
     target = _lifecycle_target(db, session, user_id)
-    if target["archived_at"] is None:
+    if target["archived_at"] is None or target["deleted_at"] is not None:
         raise _error("CONFLICT", "This staff member is not removed.", status.HTTP_409_CONFLICT)
     if target["version"] != payload.expected_version:
         raise _error("VERSION_CONFLICT", "The staff record changed before this command.", status.HTTP_409_CONFLICT)
@@ -457,6 +502,69 @@ def user_restore(user_id: UUID, payload: StaffArchiveCommand, request: Request, 
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
 
 
+# User references without a foreign key; FK'd ones are read from the catalog in _user_has_history.
+# audit_events is left out on purpose: its rows are kept and simply outlive the account.
+_UNLINKED_USER_COLUMNS = (
+    ("appointment_history", "actor_user_id"), ("clinical_tool_states", "updated_by_user_id"),
+    ("encounter_forms", "created_by"), ("follow_up_tasks", "assignee_user_id"),
+    ("internal_tasks", "assignee_user_id"), ("internal_tasks", "created_by"),
+    ("inventory_transfer_lines", "checked_by_user_id"), ("inventory_transfers", "cancelled_by_user_id"),
+    ("inventory_transfers", "handed_over_by_user_id"), ("inventory_transfers", "received_by_user_id"),
+    ("invoices", "voided_by_user_id"), ("patient_admissions", "created_by"),
+    ("reusable_sections", "created_by"), ("theme_instances", "created_by"),
+    ("upgrade_requests", "decided_by_user_id"), ("website_posts", "author_user_id"),
+    ("website_versions", "created_by"),
+)
+
+
+def _user_has_history(db: Session, user_id: UUID) -> bool:
+    """True when any business record points at the user. FKs that cascade (sessions, roles,
+    scopes, MFA) don't count; RESTRICT and SET NULL ones do, so a delete never strips authorship."""
+    columns = list(_UNLINKED_USER_COLUMNS) + [tuple(row) for row in db.execute(text("""
+        SELECT k.conrelid::regclass::text, quote_ident(a.attname)
+        FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey)
+        WHERE k.contype = 'f' AND k.confrelid = 'users'::regclass AND k.confdeltype IN ('n', 'r', 'a')
+          AND a.attname <> 'clinic_id'
+    """)).all()]
+    return any(
+        db.execute(text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {column} = :user_id)"), {"user_id": user_id}).scalar_one()
+        for table, column in columns
+    )
+
+
+@router.delete("/users/{user_id}")
+def user_delete(user_id: UUID, request: Request, expected_version: int = Query(ge=1), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Permanently delete a removed staff member. Without history the row is deleted; with history
+    (appointments, invoices, notes...) the login is scrubbed and the row kept, so those records
+    still show who did them, and the person leaves the Removed staff list."""
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
+    target = _lifecycle_target(db, session, user_id)
+    if target["archived_at"] is None or target["deleted_at"] is not None:
+        raise _error("CONFLICT", "Remove this staff member first; only removed staff can be deleted.", status.HTTP_409_CONFLICT)
+    if target["version"] != expected_version:
+        raise _error("VERSION_CONFLICT", "The staff record changed before this command.", status.HTTP_409_CONFLICT)
+    if db.execute(text("SELECT is_platform_admin FROM users WHERE id = :id"), {"id": user_id}).scalar_one():
+        raise _error("FORBIDDEN", "Platform administrators cannot be deleted from a clinic.", status.HTTP_403_FORBIDDEN)
+    email = db.execute(text("SELECT normalized_email FROM users WHERE id = :id"), {"id": user_id}).scalar_one()
+    params = {"clinic_id": session["clinic_id"], "user_id": user_id}
+    mode = "anonymized" if _user_has_history(db, user_id) else "deleted"
+    if mode == "deleted":
+        db.execute(text("DELETE FROM users WHERE clinic_id = :clinic_id AND id = :user_id AND archived_at IS NOT NULL"), params)
+    else:
+        for table in ("user_roles", "user_branch_scopes", "user_specialty_scopes", "access_tokens", "browser_push_subscriptions"):
+            db.execute(text(f"DELETE FROM {table} WHERE clinic_id = :clinic_id AND user_id = :user_id"), params)
+        for table in ("sessions", "password_reset_tokens", "mfa_methods", "recovery_codes"):
+            db.execute(text(f"DELETE FROM {table} WHERE user_id = :user_id"), params)
+        db.execute(text("""
+            UPDATE users SET normalized_email = 'deleted+' || id || '@deleted.invalid', password_hash = :pw,
+                   status = 'deactivated', deleted_at = now(), version = version + 1, updated_at = now()
+            WHERE clinic_id = :clinic_id AND id = :user_id AND archived_at IS NOT NULL
+        """), {**params, "pw": hash_password(new_opaque_token())})
+    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.user_delete", entity_type="user", entity_id=user_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"email": email, "mode": mode})
+    db.commit()
+    return {"data": {"id": user_id, "deleted": True, "mode": mode}, "meta": {"request_id": request.state.request_id}}
+
+
 @router.delete("/invitations/{invitation_id}")
 def invitation_revoke(invitation_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
     session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
@@ -466,6 +574,24 @@ def invitation_revoke(invitation_id: UUID, request: Request, db: Session = Depen
     record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.invitation_revoke", entity_type="staff_invitation", entity_id=invitation_id, outcome="success", request_id=UUID(request.state.request_id))
     db.commit()
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+@router.delete("/invitations/{invitation_id}/permanent")
+def invitation_delete(invitation_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Remove a closed (revoked or expired) invitation from the list. Pending invitations must be
+    cancelled first and accepted ones are kept; the audit event preserves the history."""
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
+    row = db.execute(text("""
+        DELETE FROM staff_invitations
+        WHERE clinic_id = :clinic_id AND id = :id AND consumed_at IS NULL
+          AND (revoked_at IS NOT NULL OR expires_at <= now())
+        RETURNING id, intended_role
+    """), {"clinic_id": session["clinic_id"], "id": invitation_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("CONFLICT", "Only cancelled or expired invitations can be deleted.", status.HTTP_409_CONFLICT)
+    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.invitation_delete", entity_type="staff_invitation", entity_id=invitation_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"role_name": row["intended_role"]})
+    db.commit()
+    return {"data": {"id": row["id"], "deleted": True}, "meta": {"request_id": request.state.request_id}}
 
 
 @router.get("/users/{user_id}/roles")
@@ -491,13 +617,13 @@ def user_role_add(user_id: UUID, payload: RoleAssignment, request: Request, db: 
     if assigns_owner and not actor_is_owner:
         raise _error("FORBIDDEN", "Only an owner can assign the owner role.", status.HTTP_403_FORBIDDEN)
     try:
-        inserted = db.execute(text("""
+        inserted = db.execute(text(f"""
             INSERT INTO user_roles (clinic_id, user_id, role_id, assigned_by)
             SELECT :clinic_id, u.id, r.id, :actor
             FROM users u CROSS JOIN roles r
             WHERE u.id = :user_id AND u.clinic_id = :clinic_id
               AND u.status = 'active' AND u.archived_at IS NULL
-              AND r.id = :role_id AND (r.clinic_id = :clinic_id OR r.clinic_id IS NULL)
+              AND r.id = :role_id AND (r.clinic_id = :clinic_id OR (r.clinic_id IS NULL AND {_NOT_OVERRIDDEN}))
             RETURNING role_id
         """), {"clinic_id": session["clinic_id"], "user_id": user_id, "role_id": payload.role_id, "actor": session["user_id"]}).scalar_one_or_none()
         if inserted is None:
@@ -545,8 +671,9 @@ def user_roles_set(user_id: UUID, payload: RoleSetUpdate, request: Request, db: 
     """), {"clinic_id": clinic_id, "user_id": user_id}).scalar_one_or_none()
     if target is None:
         raise _error("NOT_FOUND", "Staff member not found or inactive.", status.HTTP_404_NOT_FOUND)
-    role_names = {row["id"]: row["name"] for row in db.execute(text("""
-        SELECT id, name FROM roles WHERE clinic_id IS NULL OR clinic_id = :clinic_id
+    role_names = {row["id"]: row["name"] for row in db.execute(text(f"""
+        SELECT r.id, r.name FROM roles r
+        WHERE r.clinic_id = :clinic_id OR (r.clinic_id IS NULL AND {_NOT_OVERRIDDEN})
     """), {"clinic_id": clinic_id}).mappings().all()}
     requested = set(payload.role_ids)
     if requested - role_names.keys():

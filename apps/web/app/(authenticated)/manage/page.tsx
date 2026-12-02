@@ -13,7 +13,7 @@ type Service = { id: string; name: string; category: string | null; short_descri
 type ServiceTemplate = { id: string; name: string; category: string | null; specialty_code: string | null; duration_minutes: number; amount_minor: number | null; currency: string | null };
 type Branch = { id: string; code: string; name: string; timezone: string; phone: string | null; status: string; version: number };
 type StaffUser = { id: string; display_name: string; normalized_email: string; status: string; last_login_at: string | null; version: number; archived_at?: string | null; roles?: { id: string; name: string }[]; branch_scopes?: { id: string; name: string }[] };
-type Role = { id: string; name: string; is_system: boolean; permissions: { code: string }[] };
+type Role = { id: string; name: string; is_system: boolean; customized?: boolean; permissions: { code: string }[] };
 type Specialty = { id: string; code: string; name: string; description: string | null; enabled?: boolean; status?: string };
 type Upgrade = { id: string; kind: string; target_code: string; message: string | null; status: string; decision_note: string | null; created_at: string };
 type Invitation = { id: string; email: string; role_name?: string | null; status: string; created_at: string; expires_at?: string | null };
@@ -34,8 +34,8 @@ const TAB_IDS: readonly Tab[] = TABS.map((t) => t.id);
 
 const SERVICE_CATEGORIES = ["General", "Skin", "Hair", "Dental", "Dermatology", "Laser", "Injectable", "Surgery", "Consultation", "Lab", "Imaging"];
 
-// Must match the backend StaffInvitationCreate allowlist (owner/manager excluded).
-const INVITABLE_ROLES = ["receptionist", "doctor", "website_editor"] as const;
+// Must match the backend StaffInvitationCreate allowlist (owner excluded).
+const INVITABLE_ROLES = ["receptionist", "doctor", "website_editor", "manager"] as const;
 const INVITE_STATUS_TONE: Record<string, string> = { pending: "contacted", consumed: "paid", expired: "void", revoked: "void" };
 
 export default function ManagePage() {
@@ -317,6 +317,15 @@ export default function ManagePage() {
     );
   }
 
+  async function deleteInvitation(invitationId: string) {
+    const ok = await confirm({ message: "Delete this invitation from the list? This cannot be undone.", danger: true });
+    if (!ok) return;
+    void run(
+      () => api(`/api/v1/staff/invitations/${invitationId}/permanent`, { method: "DELETE", headers: writeHeaders() }),
+      "Invitation deleted.", "The invitation could not be deleted."
+    );
+  }
+
   async function loadStaffDetail(user: StaffUser) {
     try {
       const [userRoles, userScopes] = await Promise.all([
@@ -405,6 +414,19 @@ export default function ManagePage() {
     void run(
       () => post(`/api/v1/staff/users/${user.id}/restore`, { expected_version: user.version }),
       `${user.display_name} was restored as deactivated. Reactivate them to give back access.`, "The staff member could not be restored."
+    );
+  }
+
+  async function deleteStaff(user: StaffUser) {
+    const ok = await confirm({
+      message: `Permanently delete ${user.display_name} (${user.normalized_email})? They lose their login for good and leave this list. This cannot be undone. Any appointments, invoices or notes they made are kept and still show their name.`,
+      danger: true,
+      confirmLabel: "Delete permanently",
+    });
+    if (!ok) return;
+    void run(
+      () => api(`/api/v1/staff/users/${user.id}?expected_version=${user.version}`, { method: "DELETE", headers: writeHeaders() }),
+      `${user.display_name} was deleted.`, "The staff member could not be deleted."
     );
   }
 
@@ -518,6 +540,7 @@ export default function ManagePage() {
               <span className={`pipeline-status status-${INVITE_STATUS_TONE[inv.status] ?? "void"}`}>{label(inv.status)}</span>
               {can("staff.manage") && (inv.status === "pending" || inv.status === "expired") && <button className="text-control" disabled={busy} onClick={() => void reissueInvitation(inv)}>New link</button>}
               {can("staff.manage") && inv.status === "pending" && <button className="text-control" disabled={busy} onClick={() => void revokeInvitation(inv.id)}>Cancel</button>}
+              {can("staff.manage") && (inv.status === "revoked" || inv.status === "expired") && <button className="text-control" disabled={busy} onClick={() => void deleteInvitation(inv.id)}>Delete</button>}
             </div>
           </article>)}
         </div>
@@ -556,6 +579,7 @@ export default function ManagePage() {
             <div className="invoice-actions">
               <span className="pipeline-status status-void">removed</span>
               {can("staff.manage") && <button className="text-control" disabled={busy} onClick={() => void restoreStaff(item)}>Restore</button>}
+              {can("staff.manage") && <button className="text-control" disabled={busy} onClick={() => void deleteStaff(item)}>Delete</button>}
             </div>
           </article>)}
         </div>
@@ -594,24 +618,27 @@ export default function ManagePage() {
       <div className="invoice-list">{roles.map((role) => <article className="invoice-row manage-page-role-row" key={role.id} role="button" tabIndex={0} aria-expanded={roleDetail?.id === role.id} onClick={() => setRoleDetail(roleDetail?.id === role.id ? null : role)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setRoleDetail(roleDetail?.id === role.id ? null : role); } }}>
         <div className="invoice-mark">{role.name.slice(0, 2).toUpperCase()}</div>
         <div className="invoice-main">
-          <h3>{label(role.name)}<span className={`manage-page-role-label${role.is_system ? "" : " is-custom"}`}>{role.is_system ? "System role" : "Custom"}</span></h3>
+          <h3>{label(role.name)}<span className={`manage-page-role-label${role.is_system ? "" : " is-custom"}`}>{role.is_system ? (role.customized ? "System role · customised" : "System role") : "Custom"}</span></h3>
           <p>{role.permissions.length} permissions</p>
           {roleDetail?.id === role.id && <div className="manage-page-role-detail">
             <p className="eyebrow">PERMISSIONS</p>
             <div className="manage-page-role-badges">
               {role.permissions.map((p) => <span key={p.code} className="tag-pill manage-page-role-perm-tag">{p.code}</span>)}
             </div>
-            {can("staff.manage") && <div className="manage-page-role-actions">
+            {role.name === "owner" && <p className="drawer-note">The owner role always has full access, so it cannot be edited.</p>}
+            {can("staff.manage") && role.name !== "owner" && <div className="manage-page-role-actions">
               <button className="button button-secondary" disabled={busy} onClick={(e) => { e.stopPropagation(); setEditRole(role); setRoleDrawer(true); }}>Edit permissions</button>
-              {!role.is_system && <button className="button button-danger" disabled={busy} onClick={(e) => { e.stopPropagation(); void (async () => {
-                const ok = await confirm({ message: `Delete the "${label(role.name)}" role? This cannot be undone.`, danger: true, confirmLabel: "Delete role" });
+              {(!role.is_system || role.customized) && <button className="button button-danger" disabled={busy} onClick={(e) => { e.stopPropagation(); void (async () => {
+                const ok = await confirm(role.customized
+                  ? { message: `Reset "${label(role.name)}" to the default permissions? Staff with this role keep it.`, danger: true, confirmLabel: "Reset role" }
+                  : { message: `Delete the "${label(role.name)}" role? Staff who have it will lose it. This cannot be undone.`, danger: true, confirmLabel: "Delete role" });
                 if (!ok) return;
                 void run(
                   () => api(`/api/v1/staff/roles/${role.id}`, { method: "DELETE", headers: writeHeaders() }),
-                  "Role deleted.", "The role could not be deleted."
+                  role.customized ? "Role reset to default." : "Role deleted.", role.customized ? "The role could not be reset." : "The role could not be deleted."
                 );
                 setRoleDetail(null);
-              })(); }}>Delete</button>}
+              })(); }}>{role.customized ? "Reset to default" : "Delete"}</button>}
             </div>}
           </div>}
         </div>
@@ -756,7 +783,7 @@ export default function ManagePage() {
             {INVITABLE_ROLES.map((role) => <option key={role} value={role}>{label(role)}</option>)}
           </select>
         </label>
-        <p className="drawer-note">A one-time setup link is generated and shown here so you can copy and share it. Owner and manager roles are assigned from the staff drawer after the member accepts.</p>
+        <p className="drawer-note">A one-time setup link is generated and shown here so you can copy and share it. The owner role is assigned from the staff drawer after the member accepts.</p>
         <button className="button button-primary" type="submit" disabled={inviting}>{inviting ? "Creating…" : "Create invitation"} <span>→</span></button>
       </form>
     </Drawer>
@@ -820,14 +847,14 @@ export default function ManagePage() {
     </Drawer>
 
     {/* ═══ STAFF DETAIL DRAWER ═══ */}
-    <Drawer open={!!staffDetail} onClose={() => setStaffDetail(null)} title={staffDetail ? `Manage ${staffDetail.display_name}` : "Staff detail"} subtitle="TEAM MEMBER">
+    <Drawer open={!!staffDetail} onClose={() => setStaffDetail(null)} title={staffDetail ? `Manage ${staffDetail.display_name}` : "Staff detail"} subtitle="TEAM MEMBER" width={520} className="staff-detail-drawer">
       {staffDetail && <div className="drawer-form staff-info">
-        <div>
-          <p className="drawer-note">{staffDetail.normalized_email}</p>
+        <div className="staff-detail-identity">
+          <p className="drawer-note staff-detail-email">{staffDetail.normalized_email}</p>
           <span className={`pipeline-status status-${staffDetail.status === "active" ? "paid" : "void"}`}>{staffDetail.status}</span>
         </div>
 
-        <div>
+        <div className="staff-detail-section">
           <p className="section-label">ASSIGNED ROLES</p>
           <StaffRolesForm
             key={`${staffDetail.id}:${(staffDetail.roles ?? []).map((r) => r.id).sort().join(",")}`}
@@ -840,11 +867,11 @@ export default function ManagePage() {
           />
         </div>
 
-        <div>
+        <div className="staff-detail-section">
           <p className="section-label">BRANCH SCOPES</p>
           <p className="drawer-note">Restrict this user to specific branches. No scopes = access to all branches.</p>
           {(staffDetail.branch_scopes ?? []).length === 0
-            ? <p className="drawer-note">All branches (no restrictions)</p>
+            ? <p className="drawer-note staff-branch-empty">All branches (no restrictions)</p>
             : <div className="manage-page-staff-tags">
               {(staffDetail.branch_scopes ?? []).map((b) => <span key={b.id} className="tag-pill">
                 {b.name}
@@ -937,7 +964,7 @@ function RoleEditor({ role, allPermissions, busy, onSave }: {
 
   return <form className="drawer-form" id="role-form" onSubmit={(e) => { e.preventDefault(); onSave(name.trim(), Array.from(selected).sort()); }}>
     {!(role?.is_system) && <label>Role name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Lab Technician" required /></label>}
-    {role?.is_system && <div className="manage-page-invite-prompt"><p className="drawer-note">System role — name cannot be changed, but you can edit permissions.</p></div>}
+    {role?.is_system && <div className="manage-page-invite-prompt"><p className="drawer-note">Built-in role — the name stays fixed, but you can change its permissions for this clinic.</p></div>}
     <div>
       <div className="role-editor-head">
         <p className="drawer-form-section-label">PERMISSIONS ({selected.size}/{allPermissions.length})</p>

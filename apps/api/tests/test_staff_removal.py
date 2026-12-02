@@ -368,3 +368,60 @@ def test_archive_failing_mid_transaction_revokes_nothing(env, monkeypatch) -> No
     after = _state(admin, recep["id"])
     assert (after["status"], after["archived_at"], after["live_sessions"]) == ("active", None, 1)
     assert _session_or_401(db, recep["token"])["user_id"] == recep["id"]
+
+
+def _delete(db, actor, user_id, version, csrf=_CSRF):
+    return staff_routes.user_delete(user_id, _request(), expected_version=version, db=db, session_token=actor["token"], csrf_token=csrf)["data"]
+
+
+def test_delete_only_removed_staff_without_history(env) -> None:
+    admin, db, seed, other = env
+    owner, recep, staff_admin = seed["owner"], seed["recep"], seed["admin"]
+
+    # Active staff must be removed first.
+    with pytest.raises(HTTPException) as active:
+        _delete(db, owner, recep["id"], _version(admin, recep["id"]))
+    assert _code(active) == (409, "CONFLICT")
+    db.rollback()
+
+    # A removed member with no records is deleted with sessions/roles, and the delete is audited.
+    _archive(db, owner, recep["id"], _version(admin, recep["id"]))
+    assert _delete(db, owner, recep["id"], _version(admin, recep["id"]))["deleted"] is True
+    with admin.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM users WHERE id = :u"), {"u": recep["id"]}).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM user_roles WHERE user_id = :u"), {"u": recep["id"]}).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM sessions WHERE user_id = :u"), {"u": recep["id"]}).scalar_one() == 0
+    assert _audit(admin, seed["clinic_id"], "staff.user_delete") == 1
+
+    # Someone who left a record (here: an invitation they sent) keeps the row so the record keeps
+    # its author, but loses login, roles and sessions and leaves the Removed list.
+    with admin.begin() as conn:
+        invitation_id = conn.execute(text("""
+            INSERT INTO staff_invitations (clinic_id, invited_by, intended_normalized_email, intended_role, token_hash, expires_at)
+            VALUES (:c, :u, 'sent@example.test', 'receptionist', repeat('b', 64), now() + interval '1 day') RETURNING id
+        """), {"c": seed["clinic_id"], "u": staff_admin["id"]}).scalar_one()
+    _archive(db, owner, staff_admin["id"], _version(admin, staff_admin["id"]))
+    assert _delete(db, owner, staff_admin["id"], _version(admin, staff_admin["id"]))["mode"] == "anonymized"
+    with admin.connect() as conn:
+        row = conn.execute(text("SELECT normalized_email, deleted_at, display_name FROM users WHERE id = :u"), {"u": staff_admin["id"]}).mappings().one()
+        assert row["deleted_at"] is not None and row["normalized_email"].endswith("@deleted.invalid") and row["display_name"] == "Removal admin"
+        assert conn.execute(text("SELECT invited_by FROM staff_invitations WHERE id = :i"), {"i": invitation_id}).scalar_one() == staff_admin["id"]
+    state = _state(admin, staff_admin["id"])
+    assert state["live_sessions"] == 0 and state["roles"] == 0
+    assert staff_admin["id"] not in _roster(db, owner, archived=True)
+    with pytest.raises(HTTPException) as again:
+        _delete(db, owner, staff_admin["id"], _version(admin, staff_admin["id"]))
+    assert _code(again) == (409, "CONFLICT")
+    db.rollback()
+    with pytest.raises(HTTPException) as restore:
+        _restore(db, owner, staff_admin["id"], _version(admin, staff_admin["id"]))
+    assert _code(restore) == (409, "CONFLICT")
+    db.rollback()
+
+    # Another clinic's removed member is not found and untouched.
+    _archive(db, other["owner"], other["recep"]["id"], _version(admin, other["recep"]["id"]))
+    with pytest.raises(HTTPException) as foreign:
+        _delete(db, owner, other["recep"]["id"], _version(admin, other["recep"]["id"]))
+    assert _code(foreign)[0] == 404
+    db.rollback()
+    assert _state(admin, other["recep"]["id"])["archived_at"] is not None
