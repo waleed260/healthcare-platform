@@ -1,8 +1,7 @@
 import pytest
 from pydantic import ValidationError
-from uuid import uuid4
 
-from app.modules.governance.schemas import ClinicLifecycleUpdate, PlatformSupportAccessCreate, PrivacyRequestCreate, RetentionPolicyCreate, SupportAccessCreate
+from app.modules.governance.schemas import ClinicLifecycleUpdate, PrivacyRequestCreate, RetentionPolicyCreate, SupportAccessCreate
 
 
 def test_support_access_requires_bounded_reason_and_duration() -> None:
@@ -36,8 +35,3 @@ def test_clinic_lifecycle_requires_reason_and_known_action() -> None:
         ClinicLifecycleUpdate(action="suspend", reason="short", expected_version=3)
 
 
-def test_platform_support_access_bounds_expiry_and_permissions() -> None:
-    command = PlatformSupportAccessCreate(clinic_id=uuid4(), requested_by_user_id=uuid4(), approved_by_user_id=uuid4(), reason="Investigate a support issue", permissions=["patient.read"], expires_in_minutes=60)
-    assert command.expires_in_minutes == 60
-    with pytest.raises(ValidationError):
-        PlatformSupportAccessCreate(clinic_id=uuid4(), requested_by_user_id=uuid4(), approved_by_user_id=uuid4(), reason="Investigate a support issue", permissions=["patient.read"], expires_in_minutes=61)

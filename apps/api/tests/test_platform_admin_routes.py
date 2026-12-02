@@ -7,7 +7,6 @@ from fastapi import Response
 
 from app.modules.governance import admin_routes
 from app.modules.governance.schemas import AnnouncementUpdate, ClinicLifecycleUpdate, PlanUpdate, PlatformClinicUpdate
-from app.modules.governance.schemas import PlatformSupportAccessCreate
 
 
 def _request() -> SimpleNamespace:
@@ -175,32 +174,13 @@ def test_support_access_activation_rejects_expired_session(monkeypatch) -> None:
     assert getattr(error.value, "status_code", None) == 409
 
 
-def test_platform_support_access_create_requires_separate_authorized_approver(monkeypatch) -> None:
-    clinic_id, requester_id, approver_id, actor_id, access_id = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
-    row = {"id": access_id, "clinic_id": clinic_id, "requested_by_user_id": requester_id, "approved_by_user_id": approver_id, "reason": "Investigate a support issue", "permissions": ["patient.read"], "starts_at": None, "expires_at": None, "revoked_at": None}
-    db = Mock()
-    db.execute.side_effect = [
-        Mock(scalar_one_or_none=lambda: True),
-        Mock(mappings=lambda: Mock(all=lambda: [{"id": requester_id, "can_approve": False}, {"id": approver_id, "can_approve": True}])),
-        Mock(mappings=lambda: Mock(one=lambda: row)),
-    ]
-    audited = {}
-    monkeypatch.setattr(admin_routes, "_write", lambda db, request, token, csrf: {"user_id": actor_id})
-    monkeypatch.setattr(admin_routes, "record_event", lambda db, **kwargs: audited.update(kwargs))
-
-    result = admin_routes.support_access_platform_create(
-        PlatformSupportAccessCreate(clinic_id=clinic_id, requested_by_user_id=requester_id, approved_by_user_id=approver_id, reason="Investigate a support issue", permissions=["patient.read"], expires_in_minutes=30),
-        _request(),
-        db,
-        "session-token",
-        "csrf-token",
+def test_platform_admins_cannot_create_support_access_for_a_clinic() -> None:
+    # Support access must be requested and approved by the clinic's own users; a platform
+    # admin naming a clinic "approver" was self-approval, so the platform create route is gone.
+    assert not any(
+        getattr(route, "path", "") == "/api/v1/admin/support-access" and "POST" in getattr(route, "methods", set())
+        for route in admin_routes.router.routes
     )
-
-    assert result["data"]["id"] == access_id
-    assert audited["action"] == "admin.support_access.create"
-    assert audited["clinic_id"] is None
-    assert audited["metadata"]["clinic_id"] == str(clinic_id)
-
 
 def test_platform_support_access_revoke_returns_not_found_for_expired_or_revoked(monkeypatch) -> None:
     db = Mock()

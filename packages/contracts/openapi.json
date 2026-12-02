@@ -6054,57 +6054,6 @@
         "title": "PlatformClinicUpdate",
         "type": "object"
       },
-      "PlatformSupportAccessCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "approved_by_user_id": {
-            "format": "uuid",
-            "title": "Approved By User Id",
-            "type": "string"
-          },
-          "clinic_id": {
-            "format": "uuid",
-            "title": "Clinic Id",
-            "type": "string"
-          },
-          "expires_in_minutes": {
-            "maximum": 60.0,
-            "minimum": 1.0,
-            "title": "Expires In Minutes",
-            "type": "integer"
-          },
-          "permissions": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Permissions",
-            "type": "array"
-          },
-          "reason": {
-            "maxLength": 1000,
-            "minLength": 10,
-            "title": "Reason",
-            "type": "string"
-          },
-          "requested_by_user_id": {
-            "format": "uuid",
-            "title": "Requested By User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "clinic_id",
-          "requested_by_user_id",
-          "approved_by_user_id",
-          "reason",
-          "permissions",
-          "expires_in_minutes"
-        ],
-        "title": "PlatformSupportAccessCreate",
-        "type": "object"
-      },
       "PostCreate": {
         "additionalProperties": false,
         "properties": {
@@ -12944,81 +12893,6 @@
           }
         },
         "summary": "Support Access List",
-        "tags": [
-          "platform-admin"
-        ]
-      },
-      "post": {
-        "operationId": "support_access_platform_create_api_v1_admin_support_access_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-CSRF-Token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Csrf-Token"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "healthcare_session",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Healthcare Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformSupportAccessCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Support Access Platform Create Api V1 Admin Support Access Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Support Access Platform Create",
         "tags": [
           "platform-admin"
         ]
