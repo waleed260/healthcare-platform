@@ -39,11 +39,12 @@ const features = [
   },
 ];
 
+// Product facts only: no usage or uptime numbers until we can show real measurements.
 const metrics = [
-  { value: "2hrs", label: "Saved per clinic, per day" },
-  { value: "99.9%", label: "Platform uptime" },
-  { value: "<2min", label: "Average setup time" },
-  { value: "0", label: "Spreadsheets needed" },
+  { value: "5", label: "Tools in one workspace" },
+  { value: "Per clinic", label: "Data isolated in the database" },
+  { value: "MFA", label: "Two-factor sign-in" },
+  { value: "Audited", label: "Staff actions recorded" },
 ];
 
 const securityItems = [
@@ -61,7 +62,7 @@ const outcomes = [
 
 const faqs = [
   ["Who is care/fully for?", "Independent doctors and small clinics that want one dependable workspace for their public site and daily operations — without the complexity of enterprise software."],
-  ["How much does it cost?", "We are currently in early access. Request a demo and we will walk you through pricing that fits your clinic size."],
+  ["How much does it cost?", "We are in early access. Sign up your clinic and we will agree a plan that fits its size before anything is billed. Questions first? Email hello@carefully.health."],
   ["Does it replace our clinical record?", "No. care/fully focuses on the clinic experience around your clinical work: your website, booking, schedule, queue, CRM, and follow-up operations."],
   ["Can our team work with different permissions?", "Yes. Access is scoped by clinic, branch, role, and permission. The API enforces every protected action."],
   ["How long does setup take?", "Most clinics are up and running within a day. Onboarding walks you through services, team roles, and your public site step by step."],
@@ -159,6 +160,30 @@ function PhonePreview() {
   );
 }
 
+const calendarDays = [
+  { day: "Mon", slots: [["09:30", "Amelia R.", "confirmed"], ["11:00", "Jon M.", "follow-up"]] },
+  { day: "Tue", slots: [["10:15", "Sara K.", "new"], ["14:00", "Layla F.", "confirmed"]] },
+  { day: "Wed", slots: [["09:00", "Omar T.", "requested"], ["12:30", "Amelia R.", "review"]] },
+];
+
+function CalendarPreview() {
+  return (
+    <div className="lp-cal" aria-label="Synthetic weekly schedule preview">
+      <div className="lp-cal-header"><small>THIS WEEK</small><b>Dr. Vale</b></div>
+      <div className="lp-cal-grid">
+        {calendarDays.map((d) => (
+          <div key={d.day} className="lp-cal-day">
+            <small>{d.day}</small>
+            {d.slots.map(([time, name, state]) => (
+              <p key={time} className={`lp-cal-slot lp-cal-${state}`}><time>{time}</time><b>{name}</b><em>{state}</em></p>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function QueuePreview() {
   return (
     <div className="lp-queue-preview" aria-label="Synthetic queue preview">
@@ -199,22 +224,34 @@ export default function HomePage() {
 
       {/* Hero */}
       <section className="lp-hero shell" aria-labelledby="hero-title">
+        <div className="lp-stage-fx" aria-hidden="true">
+          <span className="lp-aurora lp-aurora-a" /><span className="lp-aurora lp-aurora-b" /><span className="lp-aurora lp-aurora-c" />
+          <span className="lp-stage-grid" />
+        </div>
         <div className="lp-hero-copy" data-reveal>
           <div className="lp-badge"><span className="lp-badge-dot" /> Early access — now open</div>
-          <h1 id="hero-title">Make care feel <em>well run.</em></h1>
+          <h1 id="hero-title">Make care feel <em>well&nbsp;run.</em></h1>
           <p className="lp-hero-lede">Website, booking, queue, CRM, and follow-ups — one workspace for your entire clinic.</p>
           <div className="lp-hero-actions">
-            <Link className="lp-btn lp-btn-primary" href="/login">Start your workspace <span>→</span></Link>
+            <Link className="lp-btn lp-btn-primary" href="/signup">Sign up your clinic <span>→</span></Link>
             <a className="lp-btn-text" href="#product">See how it works <span>↓</span></a>
           </div>
         </div>
         <div className="lp-hero-visual" data-reveal>
-          <DashboardPreview />
+          <div className="lp-stack">
+            <div className="lp-stack-inner">
+              <DashboardPreview />
+              <div className="lp-stack-card lp-stack-queue"><QueuePreview /></div>
+              <div className="lp-stack-card lp-stack-phone"><PhonePreview /></div>
+              <div className="lp-stack-pill lp-stack-pill-a"><span>✓</span> Booking confirmed · 10:15</div>
+              <div className="lp-stack-pill lp-stack-pill-b"><span>●</span> Follow-up created</div>
+            </div>
+          </div>
         </div>
       </section>
 
       {/* Trust bar */}
-      <section className="lp-trust-bar" aria-label="Platform statistics" data-reveal>
+      <section className="lp-trust-bar" aria-label="Platform facts" data-reveal>
         <div className="shell lp-trust-inner">
           {metrics.map((m) => (
             <div key={m.label} className="lp-trust-stat lp-stagger">
@@ -246,7 +283,7 @@ export default function HomePage() {
               </div>
               <div className="lp-showcase-visual">
                 {i === 0 && <><WebsitePreview /><PhonePreview /></>}
-                {i === 1 && <><DashboardPreview /><QueuePreview /></>}
+                {i === 1 && <><CalendarPreview /><QueuePreview /></>}
                 {i === 2 && <FollowUpPreview />}
               </div>
             </div>
@@ -323,8 +360,8 @@ export default function HomePage() {
       <section className="lp-pricing shell" id="pricing" aria-labelledby="pricing-title">
         <div className="lp-pricing-card" data-reveal>
           <p className="lp-eyebrow">EARLY ACCESS</p>
-          <h2 id="pricing-title">Simple, transparent pricing.</h2>
-          <p className="lp-pricing-desc">care/fully is currently in early access. Request a demo and we&#8217;ll walk you through plans that fit your clinic.</p>
+          <h2 id="pricing-title">A plan that fits your clinic.</h2>
+          <p className="lp-pricing-desc">care/fully is in early access. Sign up your clinic and we&#8217;ll agree a plan that fits its size before anything is billed.</p>
           <div className="lp-pricing-features">
             <span>✓ Full platform access</span>
             <span>✓ Unlimited team members</span>
@@ -332,7 +369,7 @@ export default function HomePage() {
             <span>✓ No credit card required</span>
           </div>
           <div className="lp-pricing-actions">
-            <a className="lp-btn lp-btn-primary" href="mailto:hello@carefully.health?subject=Demo%20request">Request a demo <span>→</span></a>
+            <Link className="lp-btn lp-btn-primary" href="/signup">Sign up your clinic <span>→</span></Link>
             <Link className="lp-btn-text" href="/login">Or sign in to your workspace <span>→</span></Link>
           </div>
         </div>
@@ -356,6 +393,7 @@ export default function HomePage() {
 
       {/* Final CTA */}
       <section className="lp-final-cta shell" data-reveal>
+        <span className="lp-aurora lp-aurora-a" aria-hidden="true" /><span className="lp-aurora lp-aurora-b" aria-hidden="true" />
         <div>
           <p className="lp-eyebrow">When the day feels full</p>
           <h2>Your clinic deserves<br /><em>a calmer day.</em></h2>
@@ -365,10 +403,10 @@ export default function HomePage() {
             ))}
           </div>
           <div className="lp-final-actions">
-            <a className="lp-btn lp-btn-light" href="mailto:hello@carefully.health?subject=Demo%20request">Request a demo <span>→</span></a>
+            <Link className="lp-btn lp-btn-light" href="/signup">Sign up your clinic <span>→</span></Link>
             <Link className="lp-btn-text-light" href="/login">Sign in to your workspace <span>→</span></Link>
           </div>
-          <p className="lp-final-note">No credit card required · Set up in under a day</p>
+          <p className="lp-final-note">No credit card required · Questions? hello@carefully.health</p>
         </div>
       </section>
 
