@@ -18837,6 +18837,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
             "in": "cookie",
             "name": "healthcare_session",
             "required": false,
@@ -27617,6 +27633,22 @@
         "operationId": "duplicate_candidates_api_v1_patients_duplicate_candidates_post",
         "parameters": [
           {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
             "in": "cookie",
             "name": "healthcare_session",
             "required": false,
@@ -33525,6 +33557,22 @@
         "operationId": "report_run_adhoc_api_v1_reports_run_post",
         "parameters": [
           {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
             "in": "cookie",
             "name": "healthcare_session",
             "required": false,
@@ -34011,6 +34059,22 @@
               "format": "uuid",
               "title": "Report Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
             }
           },
           {
