@@ -1,4 +1,10 @@
+import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
+import bookDesktopShot from "./landing-shots/book-desktop.webp";
+import bookMobileShot from "./landing-shots/book-mobile.webp";
+import dashboardShot from "./landing-shots/dashboard.webp";
+import patientsShot from "./landing-shots/patients.webp";
+import scheduleShot from "./landing-shots/schedule.webp";
 import LandingMotion from "./landing-motion";
 import LandingNav from "./landing-nav";
 import type { Metadata } from "next";
@@ -85,124 +91,21 @@ const footerLinks = {
   ],
 };
 
-function DashboardPreview() {
+// Real product screens (synthetic demo clinic), captured from the running app.
+function ScreenFrame({ src, alt, url, priority = false }: { src: StaticImageData; alt: string; url: string; priority?: boolean }) {
   return (
-    <div className="lp-dash" aria-label="Synthetic clinic dashboard preview">
-      <div className="lp-dash-sidebar">
-        <span className="lp-dash-mark">c/</span>
-        <span className="lp-dash-nav-item lp-dash-nav-active">Overview</span>
-        <span className="lp-dash-nav-item">Schedule</span>
-        <span className="lp-dash-nav-item">Patients</span>
-        <span className="lp-dash-nav-item">Queue</span>
-        <span className="lp-dash-nav-item">Follow-ups</span>
-      </div>
-      <div className="lp-dash-main">
-        <div className="lp-dash-topbar">
-          <span>Monday · clinic time</span>
-          <b>VC</b>
-        </div>
-        <p className="lp-mock-title">Good morning, <i>team.</i></p>
-        <div className="lp-dash-kpis">
-          <span><small>Today</small><strong>12</strong><em>appointments</em></span>
-          <span><small>Waiting</small><strong>03</strong><em>in queue</em></span>
-          <span><small>Follow-ups</small><strong>07</strong><em>due now</em></span>
-        </div>
-        <div className="lp-dash-schedule">
-          <div><small>Your day</small><b>Today&apos;s schedule</b></div>
-          <p><time>09:30</time><strong>New patient consultation</strong><em>confirmed</em></p>
-          <p><time>10:15</time><strong>Review · Dr. Vale</strong><em>in 45 min</em></p>
-          <p><time>11:00</time><strong>Follow-up appointment</strong><em>requested</em></p>
-        </div>
-      </div>
-    </div>
+    <figure className="lp-screen">
+      <div className="lp-screen-bar"><span /><span /><span /><em>{url}</em></div>
+      <Image src={src} alt={alt} sizes="(max-width: 900px) 92vw, 640px" priority={priority} placeholder="blur" />
+    </figure>
   );
 }
 
-function WebsitePreview() {
+function PhoneFrame({ src, alt }: { src: StaticImageData; alt: string }) {
   return (
-    <div className="lp-site-preview" aria-label="Synthetic published clinic website preview">
-      <div className="lp-site-browser">
-        <span /><span /><span />
-        <em>vale-clinic.example</em>
-      </div>
-      <div className="lp-site-body">
-        <small>VALE FAMILY CLINIC</small>
-        <p className="lp-mock-title">Care that<br /><i>keeps pace.</i></p>
-        <p>Thoughtful primary care for busy lives.</p>
-        <button type="button">Book a visit</button>
-        <div className="lp-site-sun" />
-      </div>
-    </div>
-  );
-}
-
-function PhonePreview() {
-  return (
-    <div className="lp-phone" aria-label="Synthetic patient booking preview">
-      <div className="lp-phone-notch" />
-      <div className="lp-phone-screen">
-        <span className="lp-phone-brand">care/fully</span>
-        <small>BOOK A VISIT</small>
-        <p className="lp-mock-title">Choose a time<br /><i>that works.</i></p>
-        <div className="lp-phone-doctor">
-          <span>DV</span>
-          <p><b>Dr. Vale</b><small>General medicine</small></p>
-        </div>
-        <div className="lp-phone-slots">
-          <b>Today</b>
-          <span>09:30</span>
-          <span className="lp-slot-selected">10:15</span>
-          <span>11:00</span>
-        </div>
-        <button type="button">Continue <i>→</i></button>
-      </div>
-    </div>
-  );
-}
-
-const calendarDays = [
-  { day: "Mon", slots: [["09:30", "Amelia R.", "confirmed"], ["11:00", "Jon M.", "follow-up"]] },
-  { day: "Tue", slots: [["10:15", "Sara K.", "new"], ["14:00", "Layla F.", "confirmed"]] },
-  { day: "Wed", slots: [["09:00", "Omar T.", "requested"], ["12:30", "Amelia R.", "review"]] },
-];
-
-function CalendarPreview() {
-  return (
-    <div className="lp-cal" aria-label="Synthetic weekly schedule preview">
-      <div className="lp-cal-header"><small>THIS WEEK</small><b>Dr. Vale</b></div>
-      <div className="lp-cal-grid">
-        {calendarDays.map((d) => (
-          <div key={d.day} className="lp-cal-day">
-            <small>{d.day}</small>
-            {d.slots.map(([time, name, state]) => (
-              <p key={time} className={`lp-cal-slot lp-cal-${state}`}><time>{time}</time><b>{name}</b><em>{state}</em></p>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function QueuePreview() {
-  return (
-    <div className="lp-queue-preview" aria-label="Synthetic queue preview">
-      <div className="lp-queue-header"><small>LIVE QUEUE</small><b>3 waiting</b></div>
-      <div className="lp-queue-row"><span className="lp-queue-num">01</span><div><b>Amelia R.</b><small>Consultation · Dr. Vale</small></div><em className="lp-queue-status-waiting">waiting</em></div>
-      <div className="lp-queue-row"><span className="lp-queue-num">02</span><div><b>Jon M.</b><small>Follow-up · Dr. Hassan</small></div><em className="lp-queue-status-active">in room</em></div>
-      <div className="lp-queue-row"><span className="lp-queue-num">03</span><div><b>Sara K.</b><small>New patient · Dr. Vale</small></div><em className="lp-queue-status-next">next</em></div>
-    </div>
-  );
-}
-
-function FollowUpPreview() {
-  return (
-    <div className="lp-followup-preview" aria-label="Synthetic follow-up preview">
-      <div className="lp-followup-header"><small>FOLLOW-UPS DUE</small><b>Today</b></div>
-      <div className="lp-followup-item"><span className="lp-followup-dot lp-dot-urgent" /><div><b>Check in with Amelia R.</b><small>Post-procedure · 3 days ago</small></div><em>assigned to Dr. Vale</em></div>
-      <div className="lp-followup-item"><span className="lp-followup-dot lp-dot-normal" /><div><b>Lab results review — Jon M.</b><small>Blood work · 5 days ago</small></div><em>assigned to Dr. Hassan</em></div>
-      <div className="lp-followup-item"><span className="lp-followup-dot lp-dot-done" /><div><b>Prescription renewal — Layla F.</b><small>Monthly refill · completed</small></div><em>done</em></div>
-    </div>
+    <figure className="lp-device">
+      <Image src={src} alt={alt} sizes="220px" placeholder="blur" />
+    </figure>
   );
 }
 
@@ -226,7 +129,6 @@ export default function HomePage() {
       <section className="lp-hero shell" aria-labelledby="hero-title">
         <div className="lp-stage-fx" aria-hidden="true">
           <span className="lp-aurora lp-aurora-a" /><span className="lp-aurora lp-aurora-b" /><span className="lp-aurora lp-aurora-c" />
-          <span className="lp-stage-grid" />
         </div>
         <div className="lp-hero-copy" data-reveal>
           <div className="lp-badge"><span className="lp-badge-dot" /> Early access — now open</div>
@@ -240,11 +142,8 @@ export default function HomePage() {
         <div className="lp-hero-visual" data-reveal>
           <div className="lp-stack">
             <div className="lp-stack-inner">
-              <DashboardPreview />
-              <div className="lp-stack-card lp-stack-queue"><QueuePreview /></div>
-              <div className="lp-stack-card lp-stack-phone"><PhonePreview /></div>
-              <div className="lp-stack-pill lp-stack-pill-a"><span>✓</span> Booking confirmed · 10:15</div>
-              <div className="lp-stack-pill lp-stack-pill-b"><span>●</span> Follow-up created</div>
+              <ScreenFrame src={dashboardShot} alt="care/fully dashboard: today's appointments, live queue and follow-ups" url="app.carefully.health/dashboard" priority />
+              <div className="lp-stack-card lp-stack-phone"><PhoneFrame src={bookMobileShot} alt="Patient booking page on a phone" /></div>
             </div>
           </div>
         </div>
@@ -282,9 +181,9 @@ export default function HomePage() {
                 </ul>
               </div>
               <div className="lp-showcase-visual">
-                {i === 0 && <><WebsitePreview /><PhonePreview /></>}
-                {i === 1 && <><CalendarPreview /><QueuePreview /></>}
-                {i === 2 && <FollowUpPreview />}
+                {i === 0 && <ScreenFrame src={bookDesktopShot} alt="Online booking page a clinic shares with patients" url="carefully.health/book/vale-clinic" />}
+                {i === 1 && <ScreenFrame src={scheduleShot} alt="Weekly schedule with appointment statuses" url="app.carefully.health/schedule" />}
+                {i === 2 && <ScreenFrame src={patientsShot} alt="Patient directory with search and status" url="app.carefully.health/patients" />}
               </div>
             </div>
           </div>
