@@ -7,6 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ENV_FILE="${1:-docker.env}"
+# Shell exports win over --env-file in compose interpolation; make the env file authoritative.
+unset APP_ENV SESSION_HMAC_KEY FIELD_ENCRYPTION_KEYS CSRF_ALLOWED_ORIGINS CORS_ORIGINS PUBLIC_APP_URL COOKIE_DOMAIN
 fail() { printf 'deploy refused: %b\n' "$*" >&2; exit 1; }
 
 git fetch -q origin main
