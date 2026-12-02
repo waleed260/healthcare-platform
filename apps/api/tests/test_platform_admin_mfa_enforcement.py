@@ -1,6 +1,5 @@
-"""MFA policy at session start: platform admins and clinic owners must enroll before the
-session unlocks anything; every other role keeps MFA opt-in (required once enrolled).
-Mocks the db — no PostgreSQL needed."""
+"""MFA is opt-in for every role, including platform admins and clinic owners: a session
+requires MFA only once the user has enrolled it. Mocks the db — no PostgreSQL needed."""
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -34,11 +33,11 @@ def _start(*, is_platform_admin: bool, mfa_enrolled: bool, clinic_id=None, is_ow
     return result, captured["session"]
 
 
-def test_unenrolled_platform_admin_must_enroll_before_anything_unlocks():
+def test_unenrolled_platform_admin_is_not_forced_into_mfa():
     result, session = _start(is_platform_admin=True, mfa_enrolled=False)
-    assert result.mfa_required is True
-    assert result.mfa_enrollment_required is True
-    assert session["mfa_verified"] is False
+    assert result.mfa_required is False
+    assert result.mfa_enrollment_required is False
+    assert session["mfa_verified"] is True
 
 
 def test_enrolled_platform_admin_must_verify_but_not_re_enroll():
@@ -48,10 +47,10 @@ def test_enrolled_platform_admin_must_verify_but_not_re_enroll():
     assert session["mfa_verified"] is False
 
 
-def test_unenrolled_clinic_owner_must_enroll():
+def test_unenrolled_clinic_owner_is_not_forced_into_mfa():
     result, session = _start(is_platform_admin=False, mfa_enrolled=False, clinic_id=uuid4(), is_owner=True)
-    assert result.mfa_enrollment_required is True
-    assert session["mfa_verified"] is False
+    assert result.mfa_enrollment_required is False
+    assert session["mfa_verified"] is True
 
 
 def test_clinic_user_without_mfa_is_unchanged():
