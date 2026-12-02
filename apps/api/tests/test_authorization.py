@@ -42,7 +42,9 @@ def test_tenant_fault_injection_is_allowed_only_for_test_configuration(monkeypat
     assert Settings(app_env="test").app_env == "test"
 
 
-def test_production_configuration_requires_sentry_monitoring() -> None:
+def test_production_configuration_requires_sentry_monitoring(monkeypatch) -> None:
+    # conftest exports the public dev key; the env alias would otherwise win over the kwarg.
+    monkeypatch.setenv("FIELD_ENCRYPTION_KEYS", "synthetic-encryption-key")
     with pytest.raises(ValueError, match="SENTRY_DSN"):
         Settings(
             app_env="production",
@@ -60,7 +62,9 @@ def test_production_configuration_requires_sentry_monitoring() -> None:
         )
 
 
-def test_valid_production_configuration_is_accepted() -> None:
+def test_valid_production_configuration_is_accepted(monkeypatch) -> None:
+    # conftest exports the public dev key; the env alias would otherwise win over the kwarg.
+    monkeypatch.setenv("FIELD_ENCRYPTION_KEYS", "synthetic-encryption-key")
     settings = Settings(
         app_env="production",
         session_hmac_key="synthetic-session-key",
@@ -94,3 +98,24 @@ def test_storage_backend_is_allowlisted() -> None:
 
 def test_uuid_generation_is_available_for_scope_fixtures() -> None:
     assert uuid4() != uuid4()
+
+
+_PUBLIC_FERNET = "l9E3deCfohbclkEMS8_mxCcgi-71x5H_f1f8sOmr1Jo="
+_PRIVATE_FERNET = "x2Gc4yqkQ0b8L7nWm3V6pT9sR1uZ5eA8dF2hJ4kM6oA="
+
+
+@pytest.mark.parametrize("app_env", ["staging", "production"])
+def test_deployed_environments_reject_public_dev_keys(monkeypatch, app_env: str) -> None:
+    monkeypatch.delenv("SESSION_HMAC_KEY", raising=False)
+    monkeypatch.setenv("FIELD_ENCRYPTION_KEYS", _PRIVATE_FERNET)
+    with pytest.raises(ValueError, match="SESSION_HMAC_KEY"):
+        Settings(app_env=app_env)
+    monkeypatch.setenv("FIELD_ENCRYPTION_KEYS", _PUBLIC_FERNET)
+    with pytest.raises(ValueError, match="FIELD_ENCRYPTION_KEYS"):
+        Settings(app_env=app_env, session_hmac_key="a-private-session-key")
+
+
+def test_staging_accepts_private_keys_with_public_key_retired_for_rotation(monkeypatch) -> None:
+    monkeypatch.setenv("FIELD_ENCRYPTION_KEYS", f"{_PRIVATE_FERNET},{_PUBLIC_FERNET}")
+    settings = Settings(app_env="staging", session_hmac_key="a-private-session-key")
+    assert settings.field_encryption_keys == (_PRIVATE_FERNET, _PUBLIC_FERNET)
