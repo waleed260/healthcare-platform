@@ -12,7 +12,34 @@ export default function LandingMotion() {
     let onScroll: (() => void) | null = null;
     const cleanups: (() => void)[] = [];
 
+    // Gates the 3D entrance styles so content stays visible when this script does not run.
+    document.documentElement.classList.add("lp-motion");
+    cleanups.push(() => document.documentElement.classList.remove("lp-motion"));
+
     frame = window.requestAnimationFrame(() => {
+      // --- Hero 3D stack follows the pointer (fine pointers only) ---
+      const hero = document.querySelector<HTMLElement>(".lp-hero");
+      const stack = document.querySelector<HTMLElement>(".lp-stack-inner");
+      if (hero && stack && window.matchMedia("(pointer: fine)").matches) {
+        const onMove = (e: PointerEvent) => {
+          const rect = hero.getBoundingClientRect();
+          const x = (e.clientX - rect.left) / rect.width - 0.5;
+          const y = (e.clientY - rect.top) / rect.height - 0.5;
+          stack.style.setProperty("--tilt-y", `${x * 14}deg`);
+          stack.style.setProperty("--tilt-x", `${-y * 10}deg`);
+        };
+        const onLeave = () => {
+          stack.style.removeProperty("--tilt-x");
+          stack.style.removeProperty("--tilt-y");
+        };
+        hero.addEventListener("pointermove", onMove);
+        hero.addEventListener("pointerleave", onLeave);
+        cleanups.push(() => {
+          hero.removeEventListener("pointermove", onMove);
+          hero.removeEventListener("pointerleave", onLeave);
+        });
+      }
+
       // --- Set stagger initial state via JS (Turbopack drops late CSS rules) ---
       const allStaggers = document.querySelectorAll<HTMLElement>(".landing-page .lp-stagger");
       const ease = "cubic-bezier(.22,1,.36,1)";

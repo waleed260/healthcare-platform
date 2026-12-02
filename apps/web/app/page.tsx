@@ -224,6 +224,10 @@ export default function HomePage() {
 
       {/* Hero */}
       <section className="lp-hero shell" aria-labelledby="hero-title">
+        <div className="lp-stage-fx" aria-hidden="true">
+          <span className="lp-aurora lp-aurora-a" /><span className="lp-aurora lp-aurora-b" /><span className="lp-aurora lp-aurora-c" />
+          <span className="lp-stage-grid" />
+        </div>
         <div className="lp-hero-copy" data-reveal>
           <div className="lp-badge"><span className="lp-badge-dot" /> Early access — now open</div>
           <h1 id="hero-title">Make care feel <em>well&nbsp;run.</em></h1>
@@ -234,7 +238,15 @@ export default function HomePage() {
           </div>
         </div>
         <div className="lp-hero-visual" data-reveal>
-          <DashboardPreview />
+          <div className="lp-stack">
+            <div className="lp-stack-inner">
+              <DashboardPreview />
+              <div className="lp-stack-card lp-stack-queue"><QueuePreview /></div>
+              <div className="lp-stack-card lp-stack-phone"><PhonePreview /></div>
+              <div className="lp-stack-pill lp-stack-pill-a"><span>✓</span> Booking confirmed · 10:15</div>
+              <div className="lp-stack-pill lp-stack-pill-b"><span>●</span> Follow-up created</div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -381,6 +393,7 @@ export default function HomePage() {
 
       {/* Final CTA */}
       <section className="lp-final-cta shell" data-reveal>
+        <span className="lp-aurora lp-aurora-a" aria-hidden="true" /><span className="lp-aurora lp-aurora-b" aria-hidden="true" />
         <div>
           <p className="lp-eyebrow">When the day feels full</p>
           <h2>Your clinic deserves<br /><em>a calmer day.</em></h2>
