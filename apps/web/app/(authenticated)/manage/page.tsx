@@ -417,6 +417,19 @@ export default function ManagePage() {
     );
   }
 
+  async function deleteStaff(user: StaffUser) {
+    const ok = await confirm({
+      message: `Permanently delete ${user.display_name} (${user.normalized_email})? They lose their login for good and leave this list. This cannot be undone. Any appointments, invoices or notes they made are kept and still show their name.`,
+      danger: true,
+      confirmLabel: "Delete permanently",
+    });
+    if (!ok) return;
+    void run(
+      () => api(`/api/v1/staff/users/${user.id}?expected_version=${user.version}`, { method: "DELETE", headers: writeHeaders() }),
+      `${user.display_name} was deleted.`, "The staff member could not be deleted."
+    );
+  }
+
   function requestAccess(code: string) {
     void run(() => post("/api/v1/upgrade-requests", { kind: "specialty", target_code: code }), "Request sent to the platform team.", "The request could not be sent.");
   }
@@ -566,6 +579,7 @@ export default function ManagePage() {
             <div className="invoice-actions">
               <span className="pipeline-status status-void">removed</span>
               {can("staff.manage") && <button className="text-control" disabled={busy} onClick={() => void restoreStaff(item)}>Restore</button>}
+              {can("staff.manage") && <button className="text-control" disabled={busy} onClick={() => void deleteStaff(item)}>Delete</button>}
             </div>
           </article>)}
         </div>

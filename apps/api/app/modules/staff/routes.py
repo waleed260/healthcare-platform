@@ -18,7 +18,7 @@ from app.modules.identity.routes import _error, _session_or_401, _validate_origi
 from app.modules.identity.service import SessionError, create_manual_reset, create_staff_invitation, normalize_email, verify_csrf
 from app.modules.audit.service import record_event
 from app.modules.staff.schemas import BranchScopeCreate, ManualResetCreate, RoleAssignment, RoleCreate, RoleSetUpdate, RoleUpdate, StaffArchiveCommand, StaffInvitationCreate, StaffStatusUpdate
-from app.core.security import decode_cursor, encode_cursor
+from app.core.security import decode_cursor, encode_cursor, hash_password, new_opaque_token
 
 router = APIRouter(prefix="/api/v1/staff", tags=["staff"])
 
@@ -333,7 +333,7 @@ def user_list(request: Request, cursor: str | None = Query(default=None, max_len
     rows = db.execute(text("""
         SELECT id, normalized_email, display_name, status, last_login_at, version, created_at, updated_at, archived_at
         FROM users
-        WHERE clinic_id = :clinic_id AND (archived_at IS NOT NULL) = :archived
+        WHERE clinic_id = :clinic_id AND (archived_at IS NOT NULL) = :archived AND deleted_at IS NULL
           AND (:after_name IS NULL OR display_name > :after_name OR (display_name = :after_name AND id > :after_id))
         ORDER BY display_name, id
         LIMIT :page_size
@@ -433,7 +433,7 @@ def user_status(user_id: UUID, payload: StaffStatusUpdate, request: Request, db:
 def _lifecycle_target(db: Session, session: dict, user_id: UUID) -> dict:
     """Load a staff member of the session's clinic for archive/restore; other clinics' users are 404."""
     target = db.execute(text("""
-        SELECT id, status, archived_at, version FROM users
+        SELECT id, status, archived_at, deleted_at, version FROM users
         WHERE clinic_id = :clinic_id AND id = :user_id
         FOR NO KEY UPDATE
     """), {"clinic_id": session["clinic_id"], "user_id": user_id}).mappings().one_or_none()
@@ -487,7 +487,7 @@ def user_restore(user_id: UUID, payload: StaffArchiveCommand, request: Request, 
     deliberate Reactivate plus a fresh sign-in; roles assigned before removal are kept."""
     session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
     target = _lifecycle_target(db, session, user_id)
-    if target["archived_at"] is None:
+    if target["archived_at"] is None or target["deleted_at"] is not None:
         raise _error("CONFLICT", "This staff member is not removed.", status.HTTP_409_CONFLICT)
     if target["version"] != payload.expected_version:
         raise _error("VERSION_CONFLICT", "The staff record changed before this command.", status.HTTP_409_CONFLICT)
@@ -500,6 +500,69 @@ def user_restore(user_id: UUID, payload: StaffArchiveCommand, request: Request, 
     record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.user_restore", entity_type="user", entity_id=user_id, outcome="success", request_id=UUID(request.state.request_id))
     db.commit()
     return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
+# User references without a foreign key; FK'd ones are read from the catalog in _user_has_history.
+# audit_events is left out on purpose: its rows are kept and simply outlive the account.
+_UNLINKED_USER_COLUMNS = (
+    ("appointment_history", "actor_user_id"), ("clinical_tool_states", "updated_by_user_id"),
+    ("encounter_forms", "created_by"), ("follow_up_tasks", "assignee_user_id"),
+    ("internal_tasks", "assignee_user_id"), ("internal_tasks", "created_by"),
+    ("inventory_transfer_lines", "checked_by_user_id"), ("inventory_transfers", "cancelled_by_user_id"),
+    ("inventory_transfers", "handed_over_by_user_id"), ("inventory_transfers", "received_by_user_id"),
+    ("invoices", "voided_by_user_id"), ("patient_admissions", "created_by"),
+    ("reusable_sections", "created_by"), ("theme_instances", "created_by"),
+    ("upgrade_requests", "decided_by_user_id"), ("website_posts", "author_user_id"),
+    ("website_versions", "created_by"),
+)
+
+
+def _user_has_history(db: Session, user_id: UUID) -> bool:
+    """True when any business record points at the user. FKs that cascade (sessions, roles,
+    scopes, MFA) don't count; RESTRICT and SET NULL ones do, so a delete never strips authorship."""
+    columns = list(_UNLINKED_USER_COLUMNS) + [tuple(row) for row in db.execute(text("""
+        SELECT k.conrelid::regclass::text, quote_ident(a.attname)
+        FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey)
+        WHERE k.contype = 'f' AND k.confrelid = 'users'::regclass AND k.confdeltype IN ('n', 'r', 'a')
+          AND a.attname <> 'clinic_id'
+    """)).all()]
+    return any(
+        db.execute(text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {column} = :user_id)"), {"user_id": user_id}).scalar_one()
+        for table, column in columns
+    )
+
+
+@router.delete("/users/{user_id}")
+def user_delete(user_id: UUID, request: Request, expected_version: int = Query(ge=1), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Permanently delete a removed staff member. Without history the row is deleted; with history
+    (appointments, invoices, notes...) the login is scrubbed and the row kept, so those records
+    still show who did them, and the person leaves the Removed staff list."""
+    session = _write_authorized(db, request, session_token, "staff.manage", csrf_token)
+    target = _lifecycle_target(db, session, user_id)
+    if target["archived_at"] is None or target["deleted_at"] is not None:
+        raise _error("CONFLICT", "Remove this staff member first; only removed staff can be deleted.", status.HTTP_409_CONFLICT)
+    if target["version"] != expected_version:
+        raise _error("VERSION_CONFLICT", "The staff record changed before this command.", status.HTTP_409_CONFLICT)
+    if db.execute(text("SELECT is_platform_admin FROM users WHERE id = :id"), {"id": user_id}).scalar_one():
+        raise _error("FORBIDDEN", "Platform administrators cannot be deleted from a clinic.", status.HTTP_403_FORBIDDEN)
+    email = db.execute(text("SELECT normalized_email FROM users WHERE id = :id"), {"id": user_id}).scalar_one()
+    params = {"clinic_id": session["clinic_id"], "user_id": user_id}
+    mode = "anonymized" if _user_has_history(db, user_id) else "deleted"
+    if mode == "deleted":
+        db.execute(text("DELETE FROM users WHERE clinic_id = :clinic_id AND id = :user_id AND archived_at IS NOT NULL"), params)
+    else:
+        for table in ("user_roles", "user_branch_scopes", "user_specialty_scopes", "access_tokens", "browser_push_subscriptions"):
+            db.execute(text(f"DELETE FROM {table} WHERE clinic_id = :clinic_id AND user_id = :user_id"), params)
+        for table in ("sessions", "password_reset_tokens", "mfa_methods", "recovery_codes"):
+            db.execute(text(f"DELETE FROM {table} WHERE user_id = :user_id"), params)
+        db.execute(text("""
+            UPDATE users SET normalized_email = 'deleted+' || id || '@deleted.invalid', password_hash = :pw,
+                   status = 'deactivated', deleted_at = now(), version = version + 1, updated_at = now()
+            WHERE clinic_id = :clinic_id AND id = :user_id AND archived_at IS NOT NULL
+        """), {**params, "pw": hash_password(new_opaque_token())})
+    record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="staff.user_delete", entity_type="user", entity_id=user_id, outcome="success", request_id=UUID(request.state.request_id), metadata={"email": email, "mode": mode})
+    db.commit()
+    return {"data": {"id": user_id, "deleted": True, "mode": mode}, "meta": {"request_id": request.state.request_id}}
 
 
 @router.delete("/invitations/{invitation_id}")
