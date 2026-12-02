@@ -16,6 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import pyotp
 import pytest
 from sqlalchemy import create_engine, text
 
@@ -135,6 +136,12 @@ def _login(base: str, email: str, password: str = _PASSWORD) -> httpx.Client:
     response = client.post("/api/v1/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200, response.status_code
     client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
+    if response.json()["data"]["mfa_enrollment_required"]:
+        # Owners must enroll MFA before the session unlocks anything.
+        secret = client.post("/api/v1/auth/mfa/enroll").json()["secret"]
+        verified = client.post("/api/v1/auth/mfa/verify", json={"code": pyotp.TOTP(secret).now()})
+        assert verified.status_code == 200, verified.status_code
+        client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
     return client
 
 
