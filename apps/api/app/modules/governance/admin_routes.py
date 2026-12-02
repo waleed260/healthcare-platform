@@ -169,8 +169,8 @@ def tenant_isolation_status(request: Request, db: Session = Depends(get_db), ses
 
 
 @router.post("/tenant-isolation/check")
-def tenant_isolation_check(payload: TenantIsolationCheck, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
-    _isolation_platform(db, session_token)
+def tenant_isolation_check(payload: TenantIsolationCheck, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    _write(db, request, session_token, csrf_token)
     if payload.clinic_a_id == payload.clinic_b_id:
         raise _error("INVALID_INPUT", "Choose two different clinics.", status.HTTP_400_BAD_REQUEST)
     clinics = db.execute(text("SELECT id FROM clinics WHERE id IN (:clinic_a_id, :clinic_b_id) AND archived_at IS NULL"), {"clinic_a_id": payload.clinic_a_id, "clinic_b_id": payload.clinic_b_id}).scalars().all()

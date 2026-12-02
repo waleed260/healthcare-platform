@@ -13185,6 +13185,22 @@
         "operationId": "tenant_isolation_check_api_v1_admin_tenant_isolation_check_post",
         "parameters": [
           {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
             "in": "cookie",
             "name": "healthcare_session",
             "required": false,
