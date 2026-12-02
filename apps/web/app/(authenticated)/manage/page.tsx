@@ -833,14 +833,14 @@ export default function ManagePage() {
     </Drawer>
 
     {/* ═══ STAFF DETAIL DRAWER ═══ */}
-    <Drawer open={!!staffDetail} onClose={() => setStaffDetail(null)} title={staffDetail ? `Manage ${staffDetail.display_name}` : "Staff detail"} subtitle="TEAM MEMBER">
+    <Drawer open={!!staffDetail} onClose={() => setStaffDetail(null)} title={staffDetail ? `Manage ${staffDetail.display_name}` : "Staff detail"} subtitle="TEAM MEMBER" width={520} className="staff-detail-drawer">
       {staffDetail && <div className="drawer-form staff-info">
-        <div>
-          <p className="drawer-note">{staffDetail.normalized_email}</p>
+        <div className="staff-detail-identity">
+          <p className="drawer-note staff-detail-email">{staffDetail.normalized_email}</p>
           <span className={`pipeline-status status-${staffDetail.status === "active" ? "paid" : "void"}`}>{staffDetail.status}</span>
         </div>
 
-        <div>
+        <div className="staff-detail-section">
           <p className="section-label">ASSIGNED ROLES</p>
           <StaffRolesForm
             key={`${staffDetail.id}:${(staffDetail.roles ?? []).map((r) => r.id).sort().join(",")}`}
@@ -853,11 +853,11 @@ export default function ManagePage() {
           />
         </div>
 
-        <div>
+        <div className="staff-detail-section">
           <p className="section-label">BRANCH SCOPES</p>
           <p className="drawer-note">Restrict this user to specific branches. No scopes = access to all branches.</p>
           {(staffDetail.branch_scopes ?? []).length === 0
-            ? <p className="drawer-note">All branches (no restrictions)</p>
+            ? <p className="drawer-note staff-branch-empty">All branches (no restrictions)</p>
             : <div className="manage-page-staff-tags">
               {(staffDetail.branch_scopes ?? []).map((b) => <span key={b.id} className="tag-pill">
                 {b.name}

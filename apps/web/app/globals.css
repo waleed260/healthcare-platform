@@ -2248,3 +2248,28 @@ legend{font-size:var(--text-xs)}
   .admin-page .inv-row{gap:12px}
 }
 .manage-page-invite-url{font:12px 'DM Mono',monospace;word-break:break-all;letter-spacing:0}
+
+/* Staff detail drawer — consistent type scale, aligned identity row, roomier role rows. */
+.staff-detail-drawer .drawer-title{font-size:30px;line-height:1.15;letter-spacing:-.01em;padding-right:44px}
+.staff-detail-drawer .drawer-body{padding:8px 0 4px}
+.staff-detail-drawer .drawer-form{gap:22px}
+.staff-detail-drawer .drawer-form .drawer-note{font:12.5px/1.55 'DM Sans',sans-serif;color:var(--muted)}
+.staff-detail-drawer .drawer-form .section-label{font:12px 'DM Mono',monospace;letter-spacing:.1em;margin:0;color:var(--muted)}
+.staff-detail-identity{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.staff-detail-email{font:13px/1.4 'DM Mono',monospace;color:var(--ink);overflow-wrap:anywhere;min-width:0}
+.staff-detail-drawer .pipeline-status{font-size:11px;line-height:1;padding:5px 10px;border-radius:999px;letter-spacing:.06em;text-transform:uppercase;flex:0 0 auto}
+.staff-detail-section{display:grid;gap:10px}
+.staff-detail-drawer .staff-role-list{gap:8px}
+.staff-detail-drawer .staff-role-option{padding:12px 14px;gap:12px;font:13.5px/1.3 'DM Sans',sans-serif;border-radius:8px}
+.staff-detail-drawer .staff-role-option input[type=checkbox]{width:17px;height:17px;min-width:17px}
+.staff-detail-drawer .staff-role-tag{font-size:11px;letter-spacing:.06em}
+.staff-detail-drawer .staff-branch-empty{display:flex;align-items:center;padding:11px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:13px}
+.staff-detail-drawer .manage-page-staff-add{margin-top:4px}
+.staff-detail-drawer .manage-page-staff-add select{font-size:13px;padding:11px 14px}
+.staff-detail-drawer .tag-pill{font-size:12px;padding:5px 10px}
+.staff-detail-drawer .drawer-form .button{width:auto;justify-self:start;justify-content:center;gap:8px;padding:11px 18px;font-size:13px;border-radius:8px}
+.staff-detail-drawer .drawer-form .button-secondary{background:#fff;border-color:var(--line)}
+@media(max-width:600px){
+  .staff-detail-drawer .drawer-title{font-size:24px}
+  .staff-detail-drawer .drawer-form .button{width:100%;justify-self:stretch}
+}
