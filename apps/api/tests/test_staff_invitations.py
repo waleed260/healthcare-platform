@@ -165,7 +165,7 @@ def test_creates_invitation_with_role_origin_and_hashed_token() -> None:
 
 
 def test_elevated_and_unknown_roles_cannot_be_requested() -> None:
-    for role in ("owner", "manager", "superuser"):
+    for role in ("owner", "superuser"):
         with pytest.raises(ValidationError):
             StaffInvitationCreate(email="someone@example.test", role_name=role)  # type: ignore[arg-type]
 

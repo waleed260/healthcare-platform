@@ -420,7 +420,12 @@ def consume_staff_invitation(db: Session, token: str, password: str, display_nam
         VALUES (:clinic_id, :email, :display_name, :password_hash)
         RETURNING id
     """), {"clinic_id": row["clinic_id"], "email": row["intended_normalized_email"], "display_name": display_name.strip(), "password_hash": hash_password(password)}).scalar_one()
-    role_id = db.execute(text("SELECT id FROM roles WHERE clinic_id IS NULL AND name = :role_name"), {"role_name": row["intended_role"]}).scalar_one()
+    # Prefer the clinic's customised copy of the built-in role over the shared default.
+    role_id = db.execute(text("""
+        SELECT id FROM roles
+        WHERE name = :role_name AND (clinic_id IS NULL OR (clinic_id = :clinic_id AND based_on_role_id IS NOT NULL))
+        ORDER BY clinic_id NULLS LAST LIMIT 1
+    """), {"role_name": row["intended_role"], "clinic_id": row["clinic_id"]}).scalar_one()
     db.execute(text("INSERT INTO user_roles (clinic_id, user_id, role_id) VALUES (:clinic_id, :user_id, :role_id)"), {"clinic_id": row["clinic_id"], "user_id": user_id, "role_id": role_id})
     db.execute(text("UPDATE staff_invitations SET consumed_at = :now WHERE id = :id"), {"now": now, "id": row["id"]})
     return user_id

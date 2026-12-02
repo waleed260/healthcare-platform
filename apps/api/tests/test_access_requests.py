@@ -197,9 +197,9 @@ def test_approve_issues_invitation_with_chosen_role_and_marks_request(clinics):
         db.close()
 
 
-@pytest.mark.parametrize("role", ["owner", "manager", "platform_admin", "admin.superuser", "superuser", "front desk"])
+@pytest.mark.parametrize("role", ["owner", "platform_admin", "admin.superuser", "superuser", "front desk"])
 def test_approve_rejects_elevated_and_unknown_roles(clinics, role):
-    """Owner/manager/platform/arbitrary roles cannot be granted through approval,
+    """Owner/platform/arbitrary roles cannot be granted through approval,
     and a rejected approval leaves no invitation behind (checked before any write)."""
     cid, admin = clinics["alpha"]["clinic_id"], clinics["alpha"]["admin_id"]
     email = f"badrole-{uuid4()}@example.test"

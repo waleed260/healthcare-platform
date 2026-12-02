@@ -67,8 +67,8 @@ def _load_pending_for_update(db: Session, clinic_id: UUID, request_id: UUID, exp
 def approve_access_request(db: Session, clinic_id: UUID, admin_user_id: UUID, request_id: UUID, *, role_name: str, expected_version: int) -> str:
     """Approve a pending request: issue a staff invitation with the admin-chosen
     role and link it to the request. Returns the raw invitation token. Caller
-    commits. The role must be on the invitation allowlist; owner/manager and
-    platform roles are granted only from the staff drawer, never here."""
+    commits. The role must be on the invitation allowlist; owner and platform
+    roles are granted only from the staff drawer, never here."""
     if role_name not in INVITABLE_ROLES:
         raise AccessRequestError("INVALID_INPUT", "Role not permitted for access-request approval.", 400)
     _load_pending_for_update(db, clinic_id, request_id, expected_version)
