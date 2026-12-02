@@ -6,6 +6,10 @@ from typing import Literal
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Public development defaults; never acceptable as the active key in staging/production.
+_PUBLIC_DEV_SESSION_KEYS = frozenset({"local-development-session-hmac-key-change-me"})
+_PUBLIC_DEV_FERNET_KEYS = frozenset({"l9E3deCfohbclkEMS8_mxCcgi-71x5H_f1f8sOmr1Jo="})
+
 
 class Settings(BaseSettings):
     app_name: str = "Healthcare Platform API"
@@ -140,6 +144,14 @@ class Settings(BaseSettings):
     def validate_production_secrets(self) -> "Settings":
         if self.storage_backend not in {"local", "supabase"}:
             raise ValueError("STORAGE_BACKEND must be local or supabase")
+        # The dev defaults are public (committed in this repo and docker-compose.yml). Any deployed
+        # environment must sign sessions and encrypt new data with its own keys; the committed
+        # Fernet key may stay as a retired decrypt-only key while rotate_field_encryption runs.
+        if self.app_env in {"staging", "production"}:
+            if self.session_hmac_key in _PUBLIC_DEV_SESSION_KEYS:
+                raise ValueError("SESSION_HMAC_KEY must be a private value outside local/test")
+            if self.field_encryption_keys and self.field_encryption_keys[0] in _PUBLIC_DEV_FERNET_KEYS:
+                raise ValueError("FIELD_ENCRYPTION_KEYS must start with a private key outside local/test")
         if self.app_env == "production":
             missing = []
             if self.session_hmac_key == "local-development-session-hmac-key-change-me":
