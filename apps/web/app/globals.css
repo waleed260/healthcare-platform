@@ -73,7 +73,7 @@
 .lp-btn-text-light span{padding-left:6px}
 
 /* — Hero — */
-.lp-hero{display:grid;grid-template-columns:1fr 1.15fr;gap:60px;align-items:center;min-height:calc(100vh - 80px);max-height:900px;padding:40px 0 80px}
+.lp-hero{display:grid;grid-template-columns:1fr 1.15fr;gap:60px;align-items:center;min-height:min(680px,calc(100vh - 80px));padding:24px 0 64px}
 .lp-hero-copy{position:relative;z-index:2}
 .lp-hero h1{font-size:clamp(48px,6.5vw,88px);letter-spacing:-.07em;line-height:.92;margin:0 0 24px;font-weight:500;position:relative}
 .lp-hero h1::after{content:'';display:block;width:60px;height:3px;margin-top:20px;background:linear-gradient(90deg,var(--coral),var(--leaf));border-radius:2px}
@@ -166,13 +166,25 @@
 .lp-phone-screen button{border:0;background:var(--leaf);color:white;width:100%;padding:10px;text-align:left;font-size:11px;border-radius:4px;cursor:default}
 .lp-phone-screen button i{float:right;color:#f3ae82;font-style:normal}
 
-/* Showcase 2: dashboard and queue side by side squeezed the dashboard below its
-   content width and clipped its text, so stack them with a slight overlap. */
+/* Showcase 2: calendar and queue stacked with a slight overlap. */
 @media(min-width:901px){
   .lp-showcase-2 .lp-showcase-visual{flex-direction:column;align-items:flex-start;gap:0}
-  .lp-showcase-2 .lp-dash{flex:0 0 auto;width:100%;max-width:470px;min-height:0}
+  .lp-showcase-2 .lp-cal{flex:0 0 auto;max-width:470px}
   .lp-showcase-2 .lp-queue-preview{flex:0 0 auto;width:100%;max-width:340px;align-self:flex-end;margin-top:-10px;position:relative;z-index:1;box-shadow:0 18px 40px rgba(28,41,40,.16)}
 }
+
+/* — Week calendar preview (showcase) — */
+.lp-cal{width:100%;background:var(--cream);box-shadow:0 30px 70px rgba(28,41,40,.16),0 0 0 1px rgba(28,41,40,.06);border-radius:12px;padding:20px}
+.lp-cal-header{display:flex;justify-content:space-between;align-items:center;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.lp-cal-header small{font:10px 'DM Mono',monospace;color:var(--muted);letter-spacing:.06em}
+.lp-cal-header b{font:500 17px Fraunces,serif}
+.lp-cal-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.lp-cal-day>small{display:block;font:10px 'DM Mono',monospace;color:var(--muted);margin-bottom:8px}
+.lp-cal-slot{display:grid;gap:3px;margin:0 0 8px;padding:10px;border-radius:6px;background:var(--mint);border-left:3px solid var(--leaf)}
+.lp-cal-slot time,.lp-cal-slot em{font:10px 'DM Mono',monospace;color:var(--muted);font-style:normal}
+.lp-cal-slot b{font-size:13px;font-weight:500}
+.lp-cal-new,.lp-cal-review{background:#f2d4b2;border-left-color:var(--accent)}
+.lp-cal-requested{background:var(--paper);border-left-color:var(--coral)}
 
 /* — Queue preview (showcase) — */
 .lp-queue-preview{background:var(--cream);box-shadow:0 12px 30px rgba(28,41,40,.1);border-radius:8px;padding:18px;width:100%;max-width:420px}
@@ -338,13 +350,13 @@
 .lp-pricing-card::before{transition:opacity .4s ease}
 
 /* CTA - richer gradient */
-.landing-page .lp-final-cta{background:linear-gradient(145deg,#1c2928 0%,var(--leaf) 50%,#1e3b32 100%);width:min(1180px,calc(100% - 64px));padding:90px 40px;margin-bottom:0}
+.landing-page .lp-final-cta{background:linear-gradient(145deg,#1c2928 0%,var(--leaf) 50%,#1e3b32 100%);width:min(1180px,calc(100% - 64px));padding:90px 40px;margin-bottom:72px}
 .lp-final-cta::before{background:radial-gradient(ellipse 60% 50% at 50% 100%,rgba(207,229,215,.12),transparent),radial-gradient(ellipse 40% 40% at 20% 30%,rgba(184,79,56,.08),transparent)}
 .lp-final-cta h2 em{color:var(--mint)}
 
 /* Footer - subtle enhancement */
 .lp-footer{background:var(--cream);border-top:none;padding-top:0}
-.lp-footer::before{content:'';display:block;height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent)}
+.lp-footer::before{content:'';display:block;height:1px;margin-bottom:48px;background:linear-gradient(90deg,transparent,var(--line),transparent)}
 
 /* Gradient dividers between sections */
 .lp-divider{height:1px;background:linear-gradient(90deg,transparent 5%,var(--line) 30%,var(--line) 70%,transparent 95%)}
@@ -383,8 +395,15 @@
   .lp-hero h1{font-size:clamp(40px,10vw,56px)}
   .lp-dash{grid-template-columns:1fr}
   .lp-dash-sidebar{display:none}
-  .lp-site-preview{width:200px}
-  .lp-phone{width:160px}
+  .lp-site-preview,.lp-showcase-2 .lp-queue-preview{display:none}
+  .lp-phone{width:min(260px,100%)}
+  .lp-cal{padding:14px}
+  .lp-cal-grid{gap:6px}
+  .lp-cal-slot{padding:8px 6px}
+  .lp-cal-slot b{font-size:12px}
+  .lp-product-intro,.lp-how,.lp-security,.lp-testimonials,.lp-pricing,.lp-faq{padding-top:48px;padding-bottom:48px}
+  .lp-showcase{padding:28px 0}
+  .landing-page .lp-final-cta{width:calc(100% - 32px);padding:56px 20px;margin-bottom:40px}
   .lp-showcase-visual{flex-direction:column;align-items:center}
   .lp-footer-inner{grid-template-columns:1fr}
   .lp-footer-bottom{flex-direction:column;gap:8px}
