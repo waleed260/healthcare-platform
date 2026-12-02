@@ -68,7 +68,7 @@ def test_package_financials_distinguishes_invoiced_collected_refunds() -> None:
         db = SessionLocal()
         try:
             cfg = ReportConfig(source="package_financials", metrics=["count", "invoiced_minor", "collected_minor", "refunds_minor", "net_collected_minor", "sessions_purchased", "sessions_used"], range_preset="30d")
-            row = rep.report_run_adhoc(cfg, _req(), db, token)["data"]["rows"][0]
+            row = rep.report_run_adhoc(cfg, _req(), db, token, CSRF)["data"]["rows"][0]
             assert row["count"] == 1
             assert row["invoiced_minor"] == 10000   # from invoices.total_minor
             assert row["collected_minor"] == 6000   # payments only (not the invoice face value)
@@ -112,7 +112,7 @@ def test_saved_report_lifecycle_and_package_analytics() -> None:
         try:
             cfg = ReportConfig(source="package_sales", metrics=["count", "sessions_purchased", "sessions_used", "sessions_remaining"], range_preset="30d")
             # ad-hoc preview reflects the seeded package
-            adhoc = rep.report_run_adhoc(cfg, _req(), db, token)["data"]
+            adhoc = rep.report_run_adhoc(cfg, _req(), db, token, CSRF)["data"]
             assert adhoc["rows"][0]["count"] == 1
             assert adhoc["rows"][0]["sessions_purchased"] == 3 and adhoc["rows"][0]["sessions_used"] == 1
             assert adhoc["rows"][0]["sessions_remaining"] == 2
@@ -124,7 +124,7 @@ def test_saved_report_lifecycle_and_package_analytics() -> None:
             got = rep.report_get(rid, _req(), db, token)["data"]
             assert got["config"]["source"] == "package_sales"
 
-            ran = rep.report_run_saved(rid, _req(), db, token)["data"]
+            ran = rep.report_run_saved(rid, _req(), db, token, CSRF)["data"]
             assert ran["rows"][0]["sessions_purchased"] == 3 and ran["report"]["id"] == rid
 
             listed = rep.report_list(_req(), db, token)["data"]

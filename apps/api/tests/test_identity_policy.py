@@ -12,7 +12,8 @@ def test_platform_admin_uses_short_session_and_must_enroll_mfa(monkeypatch):
     user_id = uuid4()
     db = Mock()
     db.execute.side_effect = [
-        Mock(scalar_one_or_none=lambda: None),
+        Mock(scalar_one_or_none=lambda: None),  # per-IP lock check
+        Mock(scalar_one_or_none=lambda: None),  # per-account lock check
         Mock(mappings=lambda: Mock(one_or_none=lambda: {
             "id": user_id,
             "clinic_id": None,
@@ -21,7 +22,8 @@ def test_platform_admin_uses_short_session_and_must_enroll_mfa(monkeypatch):
             "status": "active",
             "is_platform_admin": True,
         })),
-        Mock(),
+        Mock(),  # clear per-IP bucket
+        Mock(),  # clear per-account bucket
         Mock(mappings=lambda: Mock(one=lambda: {"mfa_enrolled": False})),
         Mock(),
         Mock(),
@@ -35,7 +37,7 @@ def test_platform_admin_uses_short_session_and_must_enroll_mfa(monkeypatch):
 
     assert result.mfa_required is True
     assert result.mfa_enrollment_required is True
-    session_params = db.execute.call_args_list[4].args[1]
+    session_params = db.execute.call_args_list[6].args[1]
     assert session_params["mfa_verified"] is False
     assert session_params["absolute_expires_at"] - session_params["idle_expires_at"] == timedelta(hours=23, minutes=30)
 
@@ -49,7 +51,8 @@ def test_clinic_owner_login_sets_context_before_forced_rls_query(monkeypatch):
     clinic_id = uuid4()
     db = Mock()
     db.execute.side_effect = [
-        Mock(scalar_one_or_none=lambda: None),
+        Mock(scalar_one_or_none=lambda: None),  # per-IP lock check
+        Mock(scalar_one_or_none=lambda: None),  # per-account lock check
         Mock(mappings=lambda: Mock(one_or_none=lambda: {
             "id": user_id,
             "clinic_id": clinic_id,
@@ -58,7 +61,8 @@ def test_clinic_owner_login_sets_context_before_forced_rls_query(monkeypatch):
             "status": "active",
             "is_platform_admin": False,
         })),
-        Mock(),
+        Mock(),  # clear per-IP bucket
+        Mock(),  # clear per-account bucket
         Mock(mappings=lambda: Mock(one=lambda: {"mfa_enrolled": False})),
         Mock(scalar_one=lambda: True),
         Mock(),
@@ -74,7 +78,7 @@ def test_clinic_owner_login_sets_context_before_forced_rls_query(monkeypatch):
 
     context.assert_called_once_with(db, clinic_id, user_id)
     assert result.mfa_enrollment_required is True
-    assert db.execute.call_args_list[5].args[1]["mfa_verified"] is False
+    assert db.execute.call_args_list[7].args[1]["mfa_verified"] is False
 
 
 def test_manual_reset_persists_only_a_hashed_single_use_token(monkeypatch):

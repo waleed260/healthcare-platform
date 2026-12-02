@@ -202,8 +202,8 @@ def document_scan_status(document_id: UUID, request: Request, db: Session = Depe
 
 
 @router.post("/documents/{document_id}/signed-access")
-def document_signed_access(document_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
-    session = _authorized(db, session_token, "patient.document.read")
+def document_signed_access(document_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    session = _write_authorized(db, request, session_token, "patient.document.read", csrf_token)
     _require_document(db, session, document_id)
     row = db.execute(text("SELECT id, scan_status FROM patient_documents WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL"), {"clinic_id": session["clinic_id"], "id": document_id}).mappings().one_or_none()
     if row is None:
