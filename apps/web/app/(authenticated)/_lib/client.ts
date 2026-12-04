@@ -3,7 +3,7 @@ import { cachedFetch, cachedRefData, invalidateCache } from "./session-cache";
 export type ApiEnvelope<T> = { data?: T; error?: { code?: string; message?: string; fields?: Record<string, string> } };
 
 const SESSION_CACHED = new Set(["/api/v1/auth/me", "/api/v1/clinic/context"]);
-const REF_CACHED = new Set(["/api/v1/branches?limit=100", "/api/v1/doctors?limit=100", "/api/v1/services?limit=100"]);
+const REF_CACHED = new Set(["/api/v1/branches?limit=100", "/api/v1/doctors?limit=100", "/api/v1/services?limit=100", "/api/v1/specialties", "/api/v1/staff/users?limit=100"]);
 
 // Single place where auth-expiry sends the user back to login. Preserves the deep
 // link as ?next= so the login page can return the user exactly where they were.

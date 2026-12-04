@@ -43,6 +43,26 @@ export default function LeadsPage() {
   const [actKind, setActKind] = useState<ActivityKind>("call"); const [actBody, setActBody] = useState(""); const [actDueAt, setActDueAt] = useState(""); const [actBusy, setActBusy] = useState(false);
   const can = (permission: string) => permissions.includes(permission);
 
+  // Reference lists and permissions only change between sessions — load them once so switching
+  // stage tabs costs a single /leads request instead of six parallel ones.
+  const loadReferences = useCallback(async () => {
+    try {
+      const [session, specialtyRows, serviceRows, branchRows, staffRows] = await Promise.all([
+        api<Session>("/api/v1/auth/me"),
+        api<Specialty[]>("/api/v1/specialties").catch(() => null),
+        api<Service[]>("/api/v1/services?limit=100").catch(() => null),
+        api<Branch[]>("/api/v1/branches?limit=100").catch(() => null),
+        api<StaffUser[]>("/api/v1/staff/users?limit=100").catch(() => null),
+      ]);
+      setPermissions(session.permissions ?? []);
+      if (specialtyRows) setSpecialties(specialtyRows);
+      if (serviceRows) setServices(serviceRows);
+      if (branchRows) setBranches(branchRows);
+      if (staffRows) setStaffUsers(staffRows);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "The lead pipeline could not be loaded."); }
+  }, []);
+  useEffect(() => { void loadReferences(); }, [loadReferences]);
+
   const loadLeads = useCallback(async (cursor: string | null = null, append = false) => {
     if (append) setLoadingMore(true); else setLoading(true);
     setError(null);
@@ -50,19 +70,7 @@ export default function LeadsPage() {
       const params = new URLSearchParams({ limit: "100" });
       if (filter !== "all") params.set("status", filter);
       if (cursor) params.set("cursor", cursor);
-      const [session, page, specialtyRows, serviceRows, branchRows, staffRows] = await Promise.all([
-        append ? Promise.resolve<Session | null>(null) : api<Session>("/api/v1/auth/me"),
-        apiPage<Lead>(`/api/v1/leads?${params.toString()}`),
-        append ? Promise.resolve<Specialty[] | null>(null) : api<Specialty[]>("/api/v1/specialties"),
-        append ? Promise.resolve<Service[] | null>(null) : api<Service[]>("/api/v1/services?limit=100").catch(() => null),
-        append ? Promise.resolve<Branch[] | null>(null) : api<Branch[]>("/api/v1/branches?limit=100").catch(() => null),
-        append ? Promise.resolve<StaffUser[] | null>(null) : api<StaffUser[]>("/api/v1/staff/users?limit=100").catch(() => null),
-      ]);
-      if (session) setPermissions(session.permissions ?? []);
-      if (specialtyRows) setSpecialties(specialtyRows ?? []);
-      if (serviceRows) setServices(serviceRows ?? []);
-      if (branchRows) setBranches(branchRows ?? []);
-      if (staffRows) setStaffUsers(staffRows ?? []);
+      const page = await apiPage<Lead>(`/api/v1/leads?${params.toString()}`);
       setLeads((current) => append ? [...current, ...page.data] : page.data);
       setNextCursor(page.nextCursor);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "The lead pipeline could not be loaded."); }
