@@ -588,12 +588,29 @@ export default function EncounterDetailPage() {
         })()}
       </div>
 
-      {/* Tabs */}
-      <div className="pipeline-toolbar">
-        <div className="pipeline-tabs" role="tablist">
-          {TABS.map((t) => (
-            <button key={t} className={visibleTab === t ? "active" : ""} disabled={lockedTabs.has(t)} onClick={() => { if (!lockedTabs.has(t)) setTab(t); }}>{typeLabel(t)}</button>
-          ))}
+      {/* Tabs — clinical stepper */}
+      <div className="pipeline-toolbar enc-step-bar">
+        <div className="pipeline-tabs enc-steps" role="tablist" aria-label="Encounter sections">
+          {TABS.map((t, index) => {
+            const isActive = visibleTab === t;
+            const isLocked = lockedTabs.has(t);
+            const isDone = !isActive && !isLocked && index < TABS.indexOf(visibleTab);
+            return (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`enc-step${isActive ? " enc-step-active" : ""}${isDone ? " enc-step-done" : ""}${isLocked ? " enc-step-locked" : ""}`}
+                disabled={isLocked}
+                title={isLocked ? "Unlocks once assessment begins" : undefined}
+                onClick={() => { if (!isLocked) setTab(t); }}
+              >
+                <span className="enc-step-num">{isDone ? "✓" : String(index + 1).padStart(2, "0")}</span>
+                <span className="enc-step-label">{typeLabel(t)}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
