@@ -1621,6 +1621,17 @@ legend{font-size:var(--text-xs)}
 .enc-step-bar .pipeline-tabs .enc-step:disabled,.enc-step-bar .pipeline-tabs .enc-step:disabled:hover{background:#fff;opacity:.42;cursor:not-allowed}
 @media(max-width:760px){.enc-step-bar{padding-bottom:0}.enc-step-bar .enc-steps{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;min-width:0;border:0;background:transparent}.enc-step-bar .pipeline-tabs .enc-step,.enc-step-bar .pipeline-tabs .enc-step:last-child{padding:11px 12px;gap:9px;border:1px solid var(--line);border-bottom:2px solid transparent;border-radius:8px;font-size:10px;letter-spacing:.04em}.enc-step-bar .pipeline-tabs .enc-step:last-child{border-right:1px solid var(--line)}.enc-step-bar .pipeline-tabs .enc-step-done{border-color:var(--mint)}.enc-step-bar .pipeline-tabs .enc-step-active,.enc-step-bar .pipeline-tabs .enc-step-active:hover{border-color:var(--ink);border-bottom-color:var(--clay)}.enc-step-num{flex-basis:22px;width:22px;height:22px}}
 
+/* Treatment / procedure / medication item cards: a full-width name row, then an even field grid. */
+.enc-detail-main .enc-detail-item-row{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 18px;align-items:start;padding:18px;border-radius:10px}
+.enc-detail-main .enc-detail-item-row .enc-detail-field-label-wide{grid-column:1/-1}
+.enc-detail-main .enc-detail-item-row .enc-detail-name-flex{min-width:0;gap:8px;flex-wrap:wrap}
+.enc-detail-main .enc-detail-item-row .enc-detail-name-flex .enc-d-name-input{flex:1 1 220px;min-width:0}
+.enc-detail-main .enc-detail-item-row .enc-detail-remove-btn{justify-self:end;align-self:end;margin:0 0 11px}
+.enc-detail-main .enc-detail-charges-grid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:16px 22px}
+@media(max-width:1000px){.enc-detail-main .enc-detail-item-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.enc-detail-main .enc-detail-item-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.enc-detail-main .enc-detail-item-row{grid-template-columns:minmax(0,1fr)}.enc-detail-main .enc-detail-item-row .enc-detail-name-flex .enc-d-name-input{flex:1 1 100%}}
+
 
 /* ---- clinical workspace (plans / prescriptions / forms / tools / consent) ---- */
 .clinical-topline{align-items:flex-start;gap:28px;flex-wrap:wrap}
