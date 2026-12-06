@@ -154,25 +154,43 @@ export default function SchedulePage() {
     {selected && <div className="drawer-scrim" onClick={() => setSelected(null)}>
       <aside className="appointment-drawer" onClick={(event) => event.stopPropagation()} aria-label="Appointment details">
         <button className="drawer-close" onClick={() => setSelected(null)} aria-label="Close appointment details">×</button>
-        <p className="eyebrow">APPOINTMENT COMMAND</p>
-        <h2>{detail?.reference ?? selected.reference}</h2>
-        <p className={`drawer-status ${statusClass(actionStatus ?? "requested")}`}>{statusLabels[actionStatus ?? "requested"]}</p>
-        <dl className="appointment-details">
-          <div><dt>Patient</dt><dd>{(detail ?? selected).patient_name ?? "Walk-in"}{(detail ?? selected).patient_id && <><br /><Link className="text-link" href={`/patients/${(detail ?? selected).patient_id}`} style={{ fontSize: "0.8em" }}>View patient →</Link></>}</dd></div>
-          <div><dt>When</dt><dd>{formatDay(new Date(detail?.starts_at ?? selected.starts_at), { weekday: "long", month: "short", day: "numeric" })}<br />{formatTime(detail?.starts_at ?? selected.starts_at)} – {formatTime(detail?.ends_at ?? selected.ends_at)}</dd></div>
+        <header className="appt-hero">
+          <p className="eyebrow">APPOINTMENT COMMAND</p>
+          <h2>{(detail ?? selected).patient_name ?? "Walk-in patient"}</h2>
+          <div className="appt-hero-meta">
+            <span className={`appt-status ${statusClass(actionStatus ?? "requested")}`}><i aria-hidden="true" />{statusLabels[actionStatus ?? "requested"]}</span>
+            <span className="appt-ref">{(detail ?? selected).reference}</span>
+          </div>
+        </header>
+        <dl className="appt-facts">
+          <div className="appt-fact-wide"><dt>When</dt><dd><strong>{formatDay(new Date(detail?.starts_at ?? selected.starts_at), { weekday: "long", month: "short", day: "numeric" })}</strong><span>{formatTime(detail?.starts_at ?? selected.starts_at)} – {formatTime(detail?.ends_at ?? selected.ends_at)}</span></dd></div>
           <div><dt>Doctor</dt><dd>{names.doctor.get((detail ?? selected).doctor_id ?? "") ?? "Unassigned"}</dd></div>
           <div><dt>Service</dt><dd>{names.service.get((detail ?? selected).service_id ?? "") ?? "Service unavailable"}</dd></div>
           <div><dt>Branch</dt><dd>{names.branch.get((detail ?? selected).branch_id) ?? "Branch unavailable"}</dd></div>
+          <div><dt>Patient</dt><dd>{(detail ?? selected).patient_id ? <Link className="text-link" href={`/patients/${(detail ?? selected).patient_id}`}>Open patient record <span>→</span></Link> : "No linked patient"}</dd></div>
         </dl>
-        <div className="drawer-actions">
-          <h3>Actions</h3>
-          <label>Assign doctor<select value={assignDoctor} onChange={(event) => setAssignDoctor(event.target.value)} disabled={!can("appointment.manage")}><option value="">Unassigned</option>{doctors.map((item) => <option key={item.id} value={item.id}>{item.public_name ?? item.name}</option>)}</select></label>
-          <button className="button button-secondary" onClick={() => void command("assign", `/api/v1/appointments/${selected.id}/assign`, { doctor_id: assignDoctor || null, expected_version: selectedAppointment?.version ?? selected.version })} disabled={!can("appointment.manage") || busy !== null} title={!can("appointment.manage") ? "Requires appointment.manage" : undefined}>Save assignment <span>↗</span></button>
-          {actionStatus === "requested" && <button className="button button-primary" onClick={() => void command("approve", `/api/v1/appointments/${selected.id}/approve`, { expected_version: (detail ?? selected).version })} disabled={!can("appointment.approve") || busy !== null} title={!can("appointment.approve") ? "Requires appointment.approve" : undefined}>Approve <span>✓</span></button>}
-          {actionStatus === "confirmed" && <button className="button button-secondary" onClick={() => void command("check-in", `/api/v1/operations/queue/check-in`, { appointment_id: selected.id, expected_version: (detail ?? selected).version })} disabled={!can("queue.manage") || busy !== null} title={!can("queue.manage") ? "Requires queue.manage" : undefined}>Check in <span>→</span></button>}
-          {["waiting", "in_consultation", "completed"].includes(actionStatus ?? "") && (detail ?? selected).patient_id && <Link className="button button-secondary" href={`/encounters?start=1&appointment_id=${selected.id}&patient_id=${(detail ?? selected).patient_id}&doctor_id=${(detail ?? selected).doctor_id ?? ""}&type=general`}>Start encounter</Link>}
-          {["requested", "confirmed"].includes(actionStatus ?? "") && <><label>Reschedule date<input type="date" value={rescheduleDate} onChange={(event) => setRescheduleDate(event.target.value)} disabled={!can("appointment.reschedule")} /></label><label>Reschedule time<input type="time" value={rescheduleTime} onChange={(event) => setRescheduleTime(event.target.value)} disabled={!can("appointment.reschedule")} /></label><label>Reason<input value={reason} onChange={(event) => setReason(event.target.value)} disabled={!can("appointment.reschedule")} /></label><button className="button button-secondary" onClick={() => reschedule(detail ?? selected, rescheduleDate, rescheduleTime)} disabled={!can("appointment.reschedule") || busy !== null} title={!can("appointment.reschedule") ? "Requires appointment.reschedule" : undefined}>Reschedule <span>↗</span></button></>}
-          {["requested", "confirmed"].includes(actionStatus ?? "") && <button className="text-control danger-control" onClick={() => void command("cancel", `/api/v1/appointments/${selected.id}/cancel`, { expected_version: (detail ?? selected).version, reason_code: "staff_request", note: "Cancelled from schedule" })} disabled={!can("appointment.cancel") || busy !== null}>Cancel appointment</button>}
+        <div className="drawer-actions appt-actions">
+          <section className="appt-group">
+            <h3><span>01</span>Assignment</h3>
+            <label>Assign doctor<select value={assignDoctor} onChange={(event) => setAssignDoctor(event.target.value)} disabled={!can("appointment.manage")}><option value="">Unassigned</option>{doctors.map((item) => <option key={item.id} value={item.id}>{item.public_name ?? item.name}</option>)}</select></label>
+            <button className="button button-secondary" onClick={() => void command("assign", `/api/v1/appointments/${selected.id}/assign`, { doctor_id: assignDoctor || null, expected_version: selectedAppointment?.version ?? selected.version })} disabled={!can("appointment.manage") || busy !== null} title={!can("appointment.manage") ? "Requires appointment.manage" : undefined}>Save assignment <span>↗</span></button>
+          </section>
+          {(actionStatus === "requested" || actionStatus === "confirmed" || (["waiting", "in_consultation", "completed"].includes(actionStatus ?? "") && Boolean((detail ?? selected).patient_id))) && <section className="appt-group">
+            <h3><span>02</span>Next step</h3>
+            {actionStatus === "requested" && <button className="button button-primary" onClick={() => void command("approve", `/api/v1/appointments/${selected.id}/approve`, { expected_version: (detail ?? selected).version })} disabled={!can("appointment.approve") || busy !== null} title={!can("appointment.approve") ? "Requires appointment.approve" : undefined}>Approve <span>✓</span></button>}
+            {actionStatus === "confirmed" && <button className="button button-primary" onClick={() => void command("check-in", `/api/v1/operations/queue/check-in`, { appointment_id: selected.id, expected_version: (detail ?? selected).version })} disabled={!can("queue.manage") || busy !== null} title={!can("queue.manage") ? "Requires queue.manage" : undefined}>Check in <span>→</span></button>}
+            {["waiting", "in_consultation", "completed"].includes(actionStatus ?? "") && (detail ?? selected).patient_id && <Link className="button button-secondary" href={`/encounters?start=1&appointment_id=${selected.id}&patient_id=${(detail ?? selected).patient_id}&doctor_id=${(detail ?? selected).doctor_id ?? ""}&type=general`}>Start encounter <span>→</span></Link>}
+          </section>}
+          {["requested", "confirmed"].includes(actionStatus ?? "") && <section className="appt-group">
+            <h3><span>03</span>Reschedule</h3>
+            <div className="appt-grid">
+              <label>Date<input type="date" aria-label="Reschedule date" value={rescheduleDate} onChange={(event) => setRescheduleDate(event.target.value)} disabled={!can("appointment.reschedule")} /></label>
+              <label>Time<input type="time" aria-label="Reschedule time" value={rescheduleTime} onChange={(event) => setRescheduleTime(event.target.value)} disabled={!can("appointment.reschedule")} /></label>
+              <label className="appt-span">Reason<input aria-label="Reschedule reason" value={reason} onChange={(event) => setReason(event.target.value)} disabled={!can("appointment.reschedule")} /></label>
+            </div>
+            <button className="button button-secondary" onClick={() => reschedule(detail ?? selected, rescheduleDate, rescheduleTime)} disabled={!can("appointment.reschedule") || busy !== null} title={!can("appointment.reschedule") ? "Requires appointment.reschedule" : undefined}>Reschedule <span>↗</span></button>
+          </section>}
+          {["requested", "confirmed"].includes(actionStatus ?? "") && <div className="appt-danger"><button className="text-control danger-control" onClick={() => void command("cancel", `/api/v1/appointments/${selected.id}/cancel`, { expected_version: (detail ?? selected).version, reason_code: "staff_request", note: "Cancelled from schedule" })} disabled={!can("appointment.cancel") || busy !== null}>Cancel appointment</button></div>}
           {!can("appointment.approve") && actionStatus === "requested" && <p className="drawer-note">Approve is disabled because this session lacks appointment.approve.</p>}
           {!can("appointment.reschedule") && <p className="drawer-note">Reschedule is disabled because this session lacks appointment.reschedule.</p>}
         </div>
