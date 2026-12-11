@@ -28,6 +28,8 @@ test.describe("form flow: create form → verify fields", () => {
         data = [{ id: "pg1", slug: "home", title: "Home" }];
       } else if (path.match(/\/forms\/f1$/) && method === "PATCH") {
         data = { id: "f1", name: "Contact Form", fields: [], action: "lead", status: "archived", version: 2, success_message: "Thanks!" };
+      } else if (path.endsWith("/forms/f1/share-link") && method === "POST") {
+        data = { id: "f1", public_slug: "clinic-share-token", clinic_slug: "demo-clinic", path: "/f/demo-clinic/clinic-share-token", version: 2 };
       }
 
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data, meta: { request_id: "r1" } }) });
@@ -104,6 +106,12 @@ test.describe("form flow: create form → verify fields", () => {
   test("archive button toggles form status", async ({ page }) => {
     await page.goto("/content");
     await expect(page.getByRole("button", { name: /archive/i })).toBeVisible();
+  });
+
+  test("share creates a clinic-branded public link", async ({ page }) => {
+    await page.goto("/content");
+    await page.getByRole("button", { name: /^share$/i }).first().click();
+    await expect(page.getByText(/Form link/i).first()).toBeVisible();
   });
 
   test("summary cards show form count", async ({ page }) => {

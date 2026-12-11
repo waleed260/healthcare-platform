@@ -57,6 +57,9 @@ type Encounter = {
   amendment_history: AmendmentEntry[] | null;
   token_number: number | null;
   doctor_user_id: string | null;
+  // Clinic branding (letterhead)
+  clinic_name: string | null; clinic_logo_media_id: string | null;
+  clinic_address: string | null; clinic_phone: string | null; clinic_email: string | null;
   // Patient data from JOIN
   patient_dob: string | null; patient_allergies: string | null;
   patient_contraindications: string | null;
@@ -993,7 +996,10 @@ export default function EncounterDetailPage() {
             {/* Printable document — table layout so the running header (thead) repeats on every printed page */}
             <table className="enc-print-doc"><thead className="enc-run-head"><tr><td>
               <div className="enc-rh">
-                <span>{clinicName || "care/fully"}{enc.branch_name ? ` · ${enc.branch_name}` : ""}</span>
+                <span className="enc-rh-clinic">
+                  {enc.clinic_logo_media_id && <img className="enc-rh-logo" src="/api/v1/clinic/logo" alt="" />}
+                  {enc.clinic_name || clinicName || "care/fully"}{enc.branch_name ? ` · ${enc.branch_name}` : ""}
+                </span>
                 <span>{enc.patient_name}{enc.mrn ? ` · ${enc.mrn}` : ""}</span>
               </div>
             </td></tr></thead><tbody><tr><td>
@@ -1001,6 +1007,9 @@ export default function EncounterDetailPage() {
             {/* Masthead — title + patient/encounter facts (first page) */}
             <div className="enc-print-header">
               <h1 className="enc-ph-title">Encounter Summary</h1>
+              {(enc.clinic_address || enc.clinic_phone || enc.clinic_email) && (
+                <p className="enc-ph-clinic">{[enc.clinic_address, enc.clinic_phone, enc.clinic_email].filter(Boolean).join(" · ")}</p>
+              )}
               <div className="enc-ph-meta">
                 <div><span>Patient</span><b>{enc.patient_name}</b></div>
                 {enc.mrn && <div><span>MRN</span><b>{enc.mrn}</b></div>}
@@ -1014,7 +1023,8 @@ export default function EncounterDetailPage() {
             </div>
 
             <div className="enc-section surface-card">
-              <div className="surface-card-heading enc-d-summary-head"><div><p className="eyebrow">ENCOUNTER</p><h2>Encounter Summary</h2></div>
+              <div className="surface-card-heading enc-d-summary-head"><div><p className="eyebrow">ENCOUNTER</p><h2>Encounter Summary</h2>
+                <p className="enc-summary-clinic">{[enc.clinic_name || clinicName, enc.branch_name, enc.clinic_phone, enc.clinic_email].filter(Boolean).join(" · ")}</p></div>
                 <button className="button button-secondary" type="button" onClick={() => window.print()}>Print</button>
               </div>
 
@@ -1134,7 +1144,7 @@ export default function EncounterDetailPage() {
 
               {enc.internal_notes && <div className="enc-detail-internal-note"><span className="eyebrow">INTERNAL NOTES (NOT PRINTED)</span><p>{enc.internal_notes}</p></div>}
 
-              <p className="enc-print-foot">{clinicName || "care/fully"} · Encounter Summary generated {fmtDateTime(new Date().toISOString())}</p>
+              <p className="enc-print-foot">{enc.clinic_name || clinicName || "care/fully"} · Encounter Summary generated {fmtDateTime(new Date().toISOString())}</p>
             </div>
             </td></tr></tbody></table>
 

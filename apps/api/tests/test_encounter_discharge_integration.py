@@ -152,3 +152,59 @@ def test_discharge_skips_queue_update_when_queue_is_already_complete() -> None:
             c.execute(text("DELETE FROM branches WHERE clinic_id = :clinic"), {"clinic": clinic})
             c.execute(text("DELETE FROM users WHERE clinic_id = :clinic"), {"clinic": clinic})
             c.execute(text("DELETE FROM clinics WHERE id = :clinic"), {"clinic": clinic})
+
+
+def test_letterhead_uses_clinic_branding_and_hides_platform_admin_actor() -> None:
+    """The summary query returns clinic branding and never signs as a platform admin."""
+    admin_url, runtime_url = _database_urls()
+    admin = create_engine(admin_url)
+    runtime = create_engine(runtime_url)
+    clinic = uuid4()
+    operator = uuid4()
+    doctor_user = uuid4()
+    doctor = uuid4()
+    patient = uuid4()
+    encounter = uuid4()
+    platform_admin = uuid4()
+    try:
+        with admin.begin() as c:
+            c.execute(text("""
+                INSERT INTO clinics (id, name, slug, address_line, phone, email)
+                VALUES (:id, 'Branded Clinic', :slug, '12 Care Street', '+92 300 0000000', 'hello@branded.test')
+            """), {"id": clinic, "slug": f"brand-{clinic}"})
+            c.execute(text("INSERT INTO users (id, clinic_id, normalized_email, display_name, password_hash, status) VALUES (:id, :clinic, :email, 'Operator', 'x', 'active')"), {"id": operator, "clinic": clinic, "email": f"op-{operator}@example.test"})
+            c.execute(text("INSERT INTO users (id, clinic_id, normalized_email, display_name, password_hash, status, is_platform_admin) VALUES (:id, :clinic, :email, 'Platform Admin', 'x', 'active', true)"), {"id": platform_admin, "clinic": clinic, "email": f"admin-{platform_admin}@example.test"})
+            c.execute(text("INSERT INTO users (id, clinic_id, normalized_email, display_name, password_hash, status) VALUES (:id, :clinic, :email, 'Doc', 'x', 'active')"), {"id": doctor_user, "clinic": clinic, "email": f"doc-{doctor_user}@example.test"})
+            c.execute(text("INSERT INTO patients (id, clinic_id, patient_number, full_name) VALUES (:id, :clinic, 'P-1', 'Pat')"), {"id": patient, "clinic": clinic})
+            c.execute(text("INSERT INTO doctor_profiles (id, clinic_id, user_id, public_name, consultation_duration_minutes) VALUES (:id, :clinic, :user, 'Dr Who', 30)"), {"id": doctor, "clinic": clinic, "user": doctor_user})
+            c.execute(text("""
+                INSERT INTO encounter_forms (id, clinic_id, patient_id, doctor_id, encounter_type, status, created_by, discharged_by, finalized_by, discharge_datetime, finalized_at)
+                VALUES (:id, :clinic, :patient, :doctor, 'general', 'discharged', :operator, :admin, :admin, now(), now())
+            """), {"id": encounter, "clinic": clinic, "patient": patient, "doctor": doctor, "operator": operator, "admin": platform_admin})
+
+        detail_sql = text("""
+            SELECT c.name AS clinic_name, c.address_line AS clinic_address, c.phone AS clinic_phone,
+                   c.email AS clinic_email, du.display_name AS discharged_by_name,
+                   fu.display_name AS finalized_by_name
+            FROM encounter_forms e
+            LEFT JOIN users du ON du.clinic_id = e.clinic_id AND du.id = e.discharged_by AND du.is_platform_admin = false
+            LEFT JOIN users fu ON fu.clinic_id = e.clinic_id AND fu.id = e.finalized_by AND fu.is_platform_admin = false
+            JOIN clinics c ON c.id = e.clinic_id
+            WHERE e.clinic_id = :clinic AND e.id = :encounter
+        """)
+        with runtime.begin() as c:
+            set_tenant_context(c, clinic, operator)
+            row = c.execute(detail_sql, {"clinic": clinic, "encounter": encounter}).mappings().one()
+        assert row["clinic_name"] == "Branded Clinic"
+        assert row["clinic_address"] == "12 Care Street"
+        assert row["clinic_phone"] == "+92 300 0000000"
+        assert row["clinic_email"] == "hello@branded.test"
+        assert row["discharged_by_name"] is None, "a platform admin must not be printed as the discharging clinician"
+        assert row["finalized_by_name"] is None, "a platform admin must not be printed as the finalizing clinician"
+    finally:
+        with admin.begin() as c:
+            c.execute(text("DELETE FROM encounter_forms WHERE clinic_id = :clinic"), {"clinic": clinic})
+            c.execute(text("DELETE FROM doctor_profiles WHERE clinic_id = :clinic"), {"clinic": clinic})
+            c.execute(text("DELETE FROM patients WHERE clinic_id = :clinic"), {"clinic": clinic})
+            c.execute(text("DELETE FROM users WHERE clinic_id = :clinic"), {"clinic": clinic})
+            c.execute(text("DELETE FROM clinics WHERE id = :clinic"), {"clinic": clinic})

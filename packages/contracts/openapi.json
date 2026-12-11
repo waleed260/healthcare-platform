@@ -1327,6 +1327,18 @@
       "ClinicUpdate": {
         "additionalProperties": false,
         "properties": {
+          "address_line": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line"
+          },
           "default_currency": {
             "anyOf": [
               {
@@ -1340,6 +1352,19 @@
               }
             ],
             "title": "Default Currency"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
           },
           "expected_version": {
             "minimum": 1.0,
@@ -1359,6 +1384,18 @@
             ],
             "title": "Locale"
           },
+          "logo_media_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Media Id"
+          },
           "name": {
             "anyOf": [
               {
@@ -1371,6 +1408,18 @@
               }
             ],
             "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
           },
           "slug": {
             "anyOf": [
@@ -17496,6 +17545,54 @@
         ]
       }
     },
+    "/api/v1/clinic/logo": {
+      "get": {
+        "description": "Stream the clinic's logo to any staff member who may read clinical or clinic data.",
+        "operationId": "clinic_logo_api_v1_clinic_logo_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "healthcare_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Healthcare Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clinic Logo",
+        "tags": [
+          "clinic"
+        ]
+      }
+    },
     "/api/v1/clinic/onboarding": {
       "get": {
         "operationId": "onboarding_status_api_v1_clinic_onboarding_get",
@@ -32100,6 +32197,138 @@
         ]
       }
     },
+    "/api/v1/public/sites/slug/{clinic_slug}/forms/by-slug/{public_slug}": {
+      "get": {
+        "operationId": "public_form_by_slug_api_v1_public_sites_slug__clinic_slug__forms_by_slug__public_slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinic_slug",
+            "required": true,
+            "schema": {
+              "title": "Clinic Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "public_slug",
+            "required": true,
+            "schema": {
+              "title": "Public Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Public Form By Slug Api V1 Public Sites Slug  Clinic Slug  Forms By Slug  Public Slug  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Form By Slug",
+        "tags": [
+          "public-website-content"
+        ]
+      }
+    },
+    "/api/v1/public/sites/slug/{clinic_slug}/forms/by-slug/{public_slug}/submit": {
+      "post": {
+        "operationId": "public_form_submit_by_slug_api_v1_public_sites_slug__clinic_slug__forms_by_slug__public_slug__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinic_slug",
+            "required": true,
+            "schema": {
+              "title": "Clinic Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "public_slug",
+            "required": true,
+            "schema": {
+              "title": "Public Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Public Form Submit By Slug Api V1 Public Sites Slug  Clinic Slug  Forms By Slug  Public Slug  Submit Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Form Submit By Slug",
+        "tags": [
+          "public-website-content"
+        ]
+      }
+    },
     "/api/v1/public/sites/slug/{clinic_slug}/forms/{form_id}": {
       "get": {
         "operationId": "public_form_api_v1_public_sites_slug__clinic_slug__forms__form_id__get",
@@ -32301,6 +32530,47 @@
         "summary": "Public Slug Lead",
         "tags": [
           "public-websites"
+        ]
+      }
+    },
+    "/api/v1/public/sites/slug/{clinic_slug}/logo": {
+      "get": {
+        "description": "Public letterhead logo for this clinic's shared forms and site.",
+        "operationId": "public_clinic_logo_api_v1_public_sites_slug__clinic_slug__logo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinic_slug",
+            "required": true,
+            "schema": {
+              "title": "Clinic Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Clinic Logo",
+        "tags": [
+          "public-website-content"
         ]
       }
     },
@@ -40693,6 +40963,94 @@
           }
         },
         "summary": "Form Update",
+        "tags": [
+          "website-content"
+        ]
+      }
+    },
+    "/api/v1/website-content/forms/{form_id}/share-link": {
+      "post": {
+        "description": "Return the clinic's shareable link, optionally rotating it so the old one dies.",
+        "operationId": "form_share_link_api_v1_website_content_forms__form_id__share_link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "form_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Form Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rotate",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Rotate",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "healthcare_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Healthcare Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Form Share Link Api V1 Website Content Forms  Form Id  Share Link Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Form Share Link",
         "tags": [
           "website-content"
         ]

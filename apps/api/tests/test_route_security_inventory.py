@@ -25,6 +25,11 @@ PUBLIC_OPERATIONS = {
     "POST /api/v1/public/sites/slug/{clinic_slug}/leads",
     "GET /api/v1/public/sites/slug/{clinic_slug}/forms/{form_id}",
     "POST /api/v1/public/sites/slug/{clinic_slug}/forms/{form_id}/submit",
+    # Unguessable share links: the public_slug is the capability. Submissions are rate
+    # limited and idempotency-keyed; the logo is clinic branding shown to patients.
+    "GET /api/v1/public/sites/slug/{clinic_slug}/forms/by-slug/{public_slug}",
+    "POST /api/v1/public/sites/slug/{clinic_slug}/forms/by-slug/{public_slug}/submit",
+    "GET /api/v1/public/sites/slug/{clinic_slug}/logo",
     "GET /api/v1/public/sites/slug/{clinic_slug}/posts", "GET /api/v1/public/sites/slug/{clinic_slug}/posts/{post_slug}",
     "GET /api/v1/public/sites/slug/{clinic_slug}/testimonials",
     "GET /api/v1/public/sites/slug/{clinic_slug}/results",

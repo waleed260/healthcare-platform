@@ -1450,6 +1450,61 @@ legend{font-size:var(--text-xs)}
 .enc-d-finding-text{font-size:13px;margin-top:2px;white-space:pre-wrap}
 .enc-d-summary-bg{background:rgba(0,0,0,.03)}
 
+/* Manage — clinic identity */
+.manage-clinic-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px;align-items:start}
+.manage-clinic-logo{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.manage-clinic-logo-img{max-width:200px;max-height:96px;object-fit:contain;border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px}
+.manage-clinic-logo-empty{width:200px;height:96px;display:grid;place-items:center;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:12px}
+.manage-clinic-upload{cursor:pointer}
+.manage-clinic-hint{margin:0;font-size:12px;color:var(--muted)}
+.enc-summary-clinic{margin:4px 0 0;font-size:12px;color:var(--muted)}
+
+/* Website — template picker */
+.website-template-picker{border:0;padding:0;margin:0;display:grid;gap:10px}
+.website-template-picker legend{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:2px}
+.website-template-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.website-template-card{display:grid;gap:6px;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:#fff;transition:border-color .15s ease,box-shadow .15s ease}
+.website-template-card input{position:absolute;opacity:0;pointer-events:none}
+.website-template-card:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.website-template-card.is-active{border-color:var(--accent);box-shadow:0 0 0 3px rgba(39,76,66,.12)}
+.website-template-card b{font-size:13px;color:var(--ink)}
+.website-template-card small{font-size:11.5px;color:var(--muted);line-height:1.4}
+.website-template-swatch{display:flex;height:44px;border-radius:7px;overflow:hidden}
+.website-template-swatch i{flex:1}
+.website-template-swatch.template-calm_clinic i:nth-child(1){background:#274c42}
+.website-template-swatch.template-calm_clinic i:nth-child(2){background:#e77b5c}
+.website-template-swatch.template-calm_clinic i:nth-child(3){background:#f5f4ee}
+.website-template-swatch.template-editorial_practice i:nth-child(1){background:#1c2320}
+.website-template-swatch.template-editorial_practice i:nth-child(2){background:#b07a4a}
+.website-template-swatch.template-editorial_practice i:nth-child(3){background:#faf8f3}
+.website-template-swatch.template-warm_studio i:nth-child(1){background:#a9512f}
+.website-template-swatch.template-warm_studio i:nth-child(2){background:#2f6b5e}
+.website-template-swatch.template-warm_studio i:nth-child(3){background:#fbf3ec}
+@media (max-width:720px){.website-template-grid{grid-template-columns:1fr}}
+
+/* Standalone clinic-branded shared form */
+.pf-page{min-height:100vh;display:grid;place-items:center;padding:32px 16px;background:#f5f4ee;color:#1e2b26;font-family:'DM Sans',system-ui,sans-serif}
+.pf-card{width:100%;max-width:560px;background:#fff;border:1px solid #e4e2d8;border-radius:18px;padding:34px 34px 28px;box-shadow:0 18px 50px rgba(30,43,38,.08)}
+.pf-letterhead{display:flex;align-items:center;gap:14px;padding-bottom:18px;border-bottom:2px solid var(--pf-accent);margin-bottom:22px}
+.pf-logo{height:44px;width:auto;max-width:120px;object-fit:contain}
+.pf-clinic{margin:0;font:600 15px/1.3 Fraunces,Georgia,serif;letter-spacing:.01em;color:var(--pf-accent)}
+.pf-contact{margin:3px 0 0;font-size:11.5px;color:#6b7a73}
+.pf-title{margin:0 0 18px;font:500 28px/1.15 Fraunces,Georgia,serif;color:#1e2b26}
+.pf-form{display:grid;gap:14px}
+.pf-field{display:grid;gap:6px;font-size:12.5px;font-weight:600;color:#3c5149}
+.pf-field input,.pf-field textarea,.pf-field select{width:100%;padding:11px 12px;border:1px solid #d8d5c9;border-radius:9px;font:400 14px/1.4 'DM Sans',system-ui,sans-serif;background:#fdfcf8;color:#1e2b26}
+.pf-field input:focus,.pf-field textarea:focus,.pf-field select:focus{outline:2px solid var(--pf-accent);outline-offset:1px;border-color:transparent}
+.pf-check{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;color:#3c5149}
+.pf-submit{margin-top:6px;padding:13px 18px;border:0;border-radius:10px;background:var(--pf-accent);color:#fff;font:600 14px/1 'DM Sans',sans-serif;cursor:pointer}
+.pf-submit:disabled{opacity:.65;cursor:progress}
+.pf-success{padding:20px;border-radius:12px;background:#eef4f0;border:1px solid #cfe0d6}
+.pf-success strong{display:block;font-size:16px;margin-bottom:6px;color:#274c42}
+.pf-success p{margin:0;font-size:13px;color:#4c5f57}
+.pf-error{margin:0;font-size:12.5px;color:#8c2f2f}
+.pf-foot{margin:6px 0 0;font-size:11px;color:#8a968f}
+@media (max-width:560px){.pf-card{padding:24px 18px 22px;border-radius:14px}}
+@media (max-width:720px){.manage-clinic-grid{grid-template-columns:1fr}}
+
 /* Finance page */
 .finance-invoices-link{font-size:11px}
 .finance-inv-link{color:inherit;text-decoration:underline;text-underline-offset:2px}
@@ -1482,6 +1537,9 @@ legend{font-size:var(--text-xs)}
   .enc-run-head td{padding-bottom:7px}
   .enc-rh{display:flex;justify-content:space-between;align-items:baseline;gap:16px;border-bottom:2px solid var(--clay);padding-bottom:6px;font:600 9px/1.3 'DM Mono',monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--leaf)}
   .enc-rh span:last-child{color:var(--muted);font-weight:500;text-align:right}
+  .enc-rh-clinic{display:inline-flex;align-items:center;gap:7px}
+  .enc-rh-logo{height:16px;width:auto;object-fit:contain}
+  .enc-ph-clinic{margin:-10px 0 14px;font:500 9.5px/1.5 'DM Mono',monospace;letter-spacing:.04em;color:var(--muted)}
 
   /* Masthead: title + patient/encounter facts (first page) */
   .enc-print-header{display:block!important;margin:14px 0 16px;page-break-after:avoid}
