@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Cookie, Depends, Header, Request, status
+from fastapi import APIRouter, Cookie, Depends, Header, Request, Response, status
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from app.db.tenant import set_tenant_context
 from app.modules.authorization.service import ForbiddenError, require_permission
 from app.modules.audit.service import record_event
 from app.modules.authorization.schemas import ClinicStatusUpdate, ClinicUpdate
+from app.modules.files.storage import read_private_object, read_public_object
 from app.modules.identity.routes import _error, _session_or_401, _validate_origin
 from app.modules.identity.service import SessionError, verify_csrf
 
@@ -24,7 +25,7 @@ def _clinic_read(request: Request, db: Session, session_token: str | None) -> di
         require_permission(db, session["user_id"], session["clinic_id"], "clinic.read")
     except ForbiddenError as exc:
         raise _error("FORBIDDEN", "You do not have permission to read this clinic.", status.HTTP_403_FORBIDDEN) from exc
-    clinic = db.execute(text("SELECT id, name, slug, status, timezone, locale, default_currency, version, created_at, updated_at FROM clinics WHERE id = :id AND archived_at IS NULL"), {"id": session["clinic_id"]}).mappings().one_or_none()
+    clinic = db.execute(text("SELECT id, name, slug, status, timezone, locale, default_currency, logo_media_id, address_line, phone, email, version, created_at, updated_at FROM clinics WHERE id = :id AND archived_at IS NULL"), {"id": session["clinic_id"]}).mappings().one_or_none()
     if clinic is None:
         raise _error("NOT_FOUND", "Clinic not found.", status.HTTP_404_NOT_FOUND)
     return {"data": dict(clinic), "meta": {"request_id": request.state.request_id}}
@@ -79,6 +80,40 @@ def _onboarding_state(db: Session, clinic_id) -> dict:
     return {"completed": bool(row["onboarding_completed_at"]), "completed_at": row["onboarding_completed_at"], "steps": steps, "ready_to_complete": all(steps.values())}
 
 
+@router.get("/logo")
+def clinic_logo(request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> Response:
+    """Stream the clinic's logo to any staff member who may read clinical or clinic data."""
+    session = _session_or_401(db, session_token)
+    if session["clinic_id"] is None:
+        raise _error("FORBIDDEN", "A clinic context is required.", status.HTTP_403_FORBIDDEN)
+    set_tenant_context(db, session["clinic_id"], session["user_id"])
+    allowed = False
+    for permission in ("clinic.read", "clinical.read", "website.read"):
+        try:
+            require_permission(db, session["user_id"], session["clinic_id"], permission)
+            allowed = True
+            break
+        except ForbiddenError:
+            continue
+    if not allowed:
+        raise _error("FORBIDDEN", "You do not have permission to read this clinic.", status.HTTP_403_FORBIDDEN)
+    row = db.execute(text("""
+        SELECT m.storage_key, m.public_storage_key, m.mime_type, m.is_public
+        FROM clinics c
+        JOIN website_media m ON m.clinic_id = c.id AND m.id = c.logo_media_id
+        WHERE c.id = :clinic_id AND c.archived_at IS NULL
+    """), {"clinic_id": session["clinic_id"]}).mappings().one_or_none()
+    db.commit()
+    if row is None:
+        raise _error("NOT_FOUND", "This clinic has no logo.", status.HTTP_404_NOT_FOUND)
+    key = row["public_storage_key"] if row["is_public"] and row["public_storage_key"] else row["storage_key"]
+    try:
+        content = read_public_object(key) if row["is_public"] and row["public_storage_key"] else read_private_object(key)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _error("NOT_FOUND", "This clinic has no logo.", status.HTTP_404_NOT_FOUND) from exc
+    return Response(content, media_type=row["mime_type"], headers={"Cache-Control": "private, max-age=300"})
+
+
 @router.get("/onboarding")
 def onboarding_status(request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
     session = _session_or_401(db, session_token)
@@ -121,7 +156,7 @@ def clinic_update(payload: ClinicUpdate, request: Request, db: Session = Depends
     updates = ", ".join(f"{field} = :{field}" for field in values)
     params = {"clinic_id": session["clinic_id"], "expected_version": payload.expected_version, **values}
     try:
-        row = db.execute(text(f"UPDATE clinics SET {updates}, version = version + 1, updated_at = now() WHERE id = :clinic_id AND version = :expected_version AND archived_at IS NULL RETURNING id, name, slug, status, timezone, locale, default_currency, version, updated_at"), params).mappings().one_or_none()
+        row = db.execute(text(f"UPDATE clinics SET {updates}, version = version + 1, updated_at = now() WHERE id = :clinic_id AND version = :expected_version AND archived_at IS NULL RETURNING id, name, slug, status, timezone, locale, default_currency, logo_media_id, address_line, phone, email, version, updated_at"), params).mappings().one_or_none()
     except IntegrityError as exc:
         db.rollback()
         raise _error("DUPLICATE", "The clinic slug is already in use.", status.HTTP_409_CONFLICT) from exc

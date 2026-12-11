@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 MODULES = Path(__file__).resolve().parents[1] / "app" / "modules"
-DELEGATES_AND_COMMITS = {"appointment_approve", "appointment_cancel", "appointment_reject", "public_slug_lead", "public_hostname_lead"}
+DELEGATES_AND_COMMITS = {"appointment_approve", "appointment_cancel", "appointment_reject", "public_slug_lead", "public_hostname_lead", "public_form_submit", "public_form_submit_by_slug"}
 
 
 def test_every_write_route_commits_or_delegates() -> None:

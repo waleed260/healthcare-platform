@@ -645,11 +645,19 @@ export default function WebsiteEditorPage() {
           <p className="setup-card-copy">Choose a template. Your first changes remain in draft until you publish them.</p>
           <label htmlFor="website-name">Website name</label>
           <input id="website-name" value={newWebsiteName} onChange={(e) => setNewWebsiteName(e.target.value)} required />
-          <label htmlFor="website-template">Template
-            <select id="website-template" value={newTemplate} onChange={(e) => setNewTemplate(templateKey(e.target.value))}>
-              {templates.map((t) => <option value={t.key} key={t.key}>{t.label} · {t.description}</option>)}
-            </select>
-          </label>
+          <fieldset className="website-template-picker">
+            <legend>Choose a starting point</legend>
+            <div className="website-template-grid">
+              {templates.map((t) => (
+                <label key={t.key} className={`website-template-card${newTemplate === t.key ? " is-active" : ""}`}>
+                  <input type="radio" name="website-template" value={t.key} checked={newTemplate === t.key} onChange={() => setNewTemplate(t.key)} />
+                  <span className={`website-template-swatch template-${t.key}`} aria-hidden="true"><i /><i /><i /></span>
+                  <b>{t.label}</b>
+                  <small>{t.description}</small>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <button className="button button-primary" type="submit" disabled={!canEdit || busy !== null}>Create draft <span>→</span></button>
         </form>
       </main>
@@ -687,6 +695,7 @@ export default function WebsiteEditorPage() {
         <div className="wb-topbar-right">
           <span className="wb-topbar-hint">{warning ? `⚠ ${warning}` : `v${website.version} · ${templateLabel(website.template_key)}`}</span>
           <button className="wb-btn wb-btn-secondary" onClick={async () => { if (!website) return; setBusy("preview"); try { const res = await api<{ preview_token: string; clinic_slug: string }>(`/api/v1/websites/${website.id}/preview-token`, { method: "POST", headers: writeHeaders() }); window.open(`/${encodeURIComponent(res.clinic_slug)}?preview_token=${encodeURIComponent(res.preview_token)}`, "_blank"); } catch { setError("Preview could not be opened — check that the API is reachable."); } finally { setBusy(null); } }} disabled={!website || busy !== null}>Preview</button>
+          {website.status === "published" && clinicSlug && <button className="wb-btn wb-btn-secondary" onClick={() => window.open(`/${encodeURIComponent(clinicSlug)}`, "_blank")}>View site ↗</button>}
           <button className="wb-btn wb-btn-secondary" onClick={() => void load()} disabled={busy !== null}>Refresh</button>
           <button className="wb-btn wb-btn-primary" style={{ fontWeight: 600 }} onClick={() => void publish()} disabled={!canPublish || !validation?.valid || busy !== null} title={!canPublish ? "Ask an owner to publish" : warning ?? "Publish this draft"}>
             {busy === "publish" ? "Publishing…" : "Publish"} <span>↑</span>

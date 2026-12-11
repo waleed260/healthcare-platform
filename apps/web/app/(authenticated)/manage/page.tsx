@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api, errorMessage, label, money, patch, post, writeHeaders } from "../_lib/client";
+import { api, csrfToken, errorMessage, label, money, patch, post, writeHeaders } from "../_lib/client";
 import Drawer from "../_lib/drawer";
 import { useToast } from "../_lib/toast";
 import { useConfirm } from "../_lib/confirm";
@@ -21,8 +21,10 @@ type InvitationLink = { setup_url: string; email: string; role_name: string };
 type AccessRequest = { id: string; email: string; display_name: string | null; requested_role: string | null; reason: string | null; status: string; created_at: string; decided_at: string | null; version: number };
 type FeatureLimit = { feature: string; current_usage: number; limit_value: number };
 type Subscription = { id: string; code: string; name: string; status: string; starts_at: string | null; ends_at: string | null } | null;
+type ClinicProfile = { id: string; name: string; logo_media_id: string | null; address_line: string | null; phone: string | null; email: string | null; version: number };
 
 const TABS = [
+  { id: "clinic", label: "Clinic", permission: "clinic.read" },
   { id: "services", label: "Services", permission: "service.read" },
   { id: "staff", label: "Staff", permission: "staff.read" },
   { id: "access-requests", label: "Access requests", permission: "staff.manage" },
@@ -60,6 +62,7 @@ export default function ManagePage() {
   const [approveReq, setApproveReq] = useState<AccessRequest | null>(null);
   const [featureLimits, setFeatureLimits] = useState<FeatureLimit[]>([]);
   const [subscription, setSubscription] = useState<Subscription>(null);
+  const [clinic, setClinic] = useState<ClinicProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +100,7 @@ export default function ManagePage() {
       setPermissions(granted);
       if (session.user_id) setCurrentUserId(session.user_id);
       const has = (code: string) => granted.includes(code);
-      const [serviceRows, branchRows, staffRows, roleRows, specialtyRows, upgradeRows, templateRows, inviteRows, limitRows, subscriptionRow, permRows, accessRequestRows, removedRows] = await Promise.all([
+      const [serviceRows, branchRows, staffRows, roleRows, specialtyRows, upgradeRows, templateRows, inviteRows, limitRows, subscriptionRow, permRows, accessRequestRows, removedRows, clinicRow] = await Promise.all([
         has("service.read") ? api<Service[]>("/api/v1/services?limit=100&include_archived=true") : Promise.resolve([]),
         has("branch.read") ? api<Branch[]>("/api/v1/branches?limit=100") : Promise.resolve([]),
         has("staff.read") ? api<StaffUser[]>("/api/v1/staff/users?limit=100") : Promise.resolve([]),
@@ -111,6 +114,7 @@ export default function ManagePage() {
         has("staff.read") ? api<{ code: string; description: string }[]>("/api/v1/staff/permissions").catch(() => []) : Promise.resolve([]),
         has("staff.manage") ? api<AccessRequest[]>("/api/v1/staff/access-requests?status=pending").catch(() => []) : Promise.resolve([]),
         has("staff.read") ? api<StaffUser[]>("/api/v1/staff/users?limit=100&archived=true").catch(() => []) : Promise.resolve([]),
+        has("clinic.read") ? api<ClinicProfile>("/api/v1/clinic").catch(() => null) : Promise.resolve(null),
       ]);
       setServices(serviceRows ?? []);
       setBranches(branchRows ?? []);
@@ -125,6 +129,7 @@ export default function ManagePage() {
       setAllPermissions(permRows ?? []);
       setAccessRequests(accessRequestRows ?? []);
       setRemovedStaff(removedRows ?? []);
+      setClinic(clinicRow ?? null);
     } catch (reason) {
       setError(errorMessage(reason, "The admin panel could not be loaded."));
     } finally {
@@ -164,6 +169,40 @@ export default function ManagePage() {
   }
 
   const field = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
+
+  // ── Clinic identity ──
+  function saveClinic(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!clinic) return;
+    const form = new FormData(event.currentTarget);
+    void run(() => patch("/api/v1/clinic", {
+      expected_version: clinic.version,
+      name: field(form, "name"),
+      address_line: field(form, "address_line") || null,
+      phone: field(form, "phone") || null,
+      email: field(form, "email") || null,
+    }), "Clinic profile saved.", "The clinic profile could not be saved.");
+  }
+
+  async function uploadLogo(file: File) {
+    if (!clinic) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const media = await api<{ id: string }>("/api/v1/websites/media/upload", {
+        method: "POST",
+        headers: { "Content-Type": file.type, "X-CSRF-Token": csrfToken(), "X-Original-Filename": encodeURIComponent(file.name), "X-Alt-Text": "Clinic logo" },
+        body: file,
+      });
+      await api("/api/v1/clinic", { method: "PATCH", headers: writeHeaders(), body: JSON.stringify({ expected_version: clinic.version, logo_media_id: media.id }) });
+      toast.success("Clinic logo updated.");
+      await load();
+    } catch (reason) {
+      toast.error(errorMessage(reason, "The clinic logo could not be uploaded."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const filteredServices = useMemo(() => {
     let result = services;
@@ -478,6 +517,31 @@ export default function ManagePage() {
     {error && <div className="workspace-alert" role="alert"><strong>{error}</strong><button className="ghost-button" onClick={() => void load()}>Try again <span>→</span></button></div>}
 
     <div className="pipeline-toolbar"><div className="pipeline-tabs" role="tablist">{visibleTabs.map((item) => <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} onClick={() => selectTab(item.id)}>{item.label}</button>)}</div></div>
+
+    {/* ═══ CLINIC TAB ═══ */}
+    {tab === "clinic" && <section className="surface-card">
+      <div className="surface-card-heading"><div><p className="eyebrow">CLINIC IDENTITY</p><h2>Your name on every document.</h2></div></div>
+      {clinic ? <div className="manage-clinic-grid">
+        <div className="manage-clinic-logo">
+          {clinic.logo_media_id
+            ? <img src="/api/v1/clinic/logo" alt="Clinic logo" className="manage-clinic-logo-img" />
+            : <div className="manage-clinic-logo-empty">No logo yet</div>}
+          {can("website.edit") && <label className="button button-secondary manage-clinic-upload">
+            {busy ? "Uploading…" : "Upload logo"}
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadLogo(file); e.target.value = ""; }} />
+          </label>}
+          {!can("website.edit") && <p className="manage-clinic-hint">Ask someone with website access to upload the logo.</p>}
+        </div>
+        <form className="drawer-form manage-clinic-form" onSubmit={saveClinic}>
+          <label>Clinic name<input name="name" defaultValue={clinic.name} required maxLength={200} disabled={!can("clinic.update")} /></label>
+          <label>Address<textarea name="address_line" defaultValue={clinic.address_line ?? ""} rows={2} maxLength={300} disabled={!can("clinic.update")} /></label>
+          <label>Phone<input name="phone" defaultValue={clinic.phone ?? ""} maxLength={40} disabled={!can("clinic.update")} /></label>
+          <label>Email<input name="email" type="email" defaultValue={clinic.email ?? ""} maxLength={320} disabled={!can("clinic.update")} /></label>
+          <p className="manage-clinic-hint">This name, address and phone print on encounter summaries and appear on your public forms.</p>
+          {can("clinic.update") && <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save profile"} <span>→</span></button>}
+        </form>
+      </div> : <div className="dashboard-empty"><strong>Clinic profile unavailable</strong><span>You need clinic.read access to view it.</span></div>}
+    </section>}
 
     {/* ═══ SERVICES TAB ═══ */}
     {tab === "services" && <section className="surface-card">

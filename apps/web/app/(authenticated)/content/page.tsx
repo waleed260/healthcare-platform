@@ -6,7 +6,7 @@ import { useToast } from "../_lib/toast";
 import { useConfirm } from "../_lib/confirm";
 
 type Field = { key: string; label: string; type: string; required: boolean; options: string[]; maps_to: string | null };
-type Form = { id: string; name: string; fields: Field[]; action: string; status: string; version: number; success_message: string };
+type Form = { id: string; name: string; fields: Field[]; action: string; status: string; version: number; success_message: string; public_slug: string | null };
 type Post = { id: string; slug: string; title: string; excerpt: string; body: string; status: string; version: number; updated_at: string; seo_title: string; seo_description: string; canonical_url: string };
 type Testimonial = { id: string; author_name: string; rating: number; body: string; status: string; version: number; display_name: string; show_rating: boolean };
 type Website = { id: string };
@@ -44,6 +44,25 @@ export default function ContentPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const can = (permission: string) => permissions.includes(permission);
+
+  async function shareForm(form: Form, rotate = false) {
+    setBusy(true);
+    try {
+      const link = await post<{ path: string }>(`/api/v1/website-content/forms/${form.id}/share-link${rotate ? "?rotate=true" : ""}`);
+      const url = `${window.location.origin}${link.path}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success(rotate ? "New link copied — the old link no longer works." : "Form link copied.");
+      } catch {
+        toast.success(`Form link: ${url}`);
+      }
+      await load();
+    } catch (reason) {
+      toast.error(errorMessage(reason, "The form link could not be created."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setError(null);
@@ -189,7 +208,7 @@ export default function ContentPage() {
         </div>
       </form>}
 
-      <div className="invoice-list">{forms.length === 0 && <div className="dashboard-empty"><strong>No forms yet</strong><span>Create one, then add it to a page.</span></div>}{forms.map((form) => <article className="invoice-row" key={form.id}><div className="invoice-mark">FRM</div><div className="invoice-main"><h3>{form.name}</h3><p>{form.fields.length} fields · {label(form.action)}</p><small>Version {form.version}</small></div><div className="invoice-actions"><span className={`pipeline-status status-${form.status === "active" ? "paid" : "void"}`}>{form.status}</span>{can("website.edit") && pages.length > 0 && <select aria-label={`Add ${form.name} to page`} defaultValue="" disabled={busy} onChange={(event) => { if (event.target.value) addToPage(form, event.target.value); event.target.value = ""; }}><option value="">Add to page…</option>{pages.map((page) => <option key={page.id} value={page.id}>{page.title}</option>)}</select>}{can("website.edit") && <button className="text-control" disabled={busy} onClick={() => void run(() => patch(`/api/v1/website-content/forms/${form.id}`, { expected_version: form.version, status: form.status === "active" ? "archived" : "active" }), "Form updated.")}>{form.status === "active" ? "Archive" : "Restore"}</button>}{can("website.edit") && <button className="text-control danger-control" disabled={busy} onClick={() => void (async () => { if (!(await confirm({ message: `Delete “${form.name}”? This cannot be undone.`, danger: true, confirmLabel: "Delete" }))) return; await run(() => del(`/api/v1/website-content/forms/${form.id}`), "Form deleted."); })()}>Delete</button>}</div></article>)}</div>
+      <div className="invoice-list">{forms.length === 0 && <div className="dashboard-empty"><strong>No forms yet</strong><span>Create one, then add it to a page.</span></div>}{forms.map((form) => <article className="invoice-row" key={form.id}><div className="invoice-mark">FRM</div><div className="invoice-main"><h3>{form.name}</h3><p>{form.fields.length} fields · {label(form.action)}</p><small>Version {form.version}</small></div><div className="invoice-actions"><span className={`pipeline-status status-${form.status === "active" ? "paid" : "void"}`}>{form.status}</span>{can("website.edit") && pages.length > 0 && <select aria-label={`Add ${form.name} to page`} defaultValue="" disabled={busy} onChange={(event) => { if (event.target.value) addToPage(form, event.target.value); event.target.value = ""; }}><option value="">Add to page…</option>{pages.map((page) => <option key={page.id} value={page.id}>{page.title}</option>)}</select>}{can("website.edit") && form.status === "active" && <button className="text-control" disabled={busy} onClick={() => void shareForm(form)}>{form.public_slug ? "Copy link" : "Share"}</button>}{can("website.edit") && form.status === "active" && form.public_slug && <button className="text-control" disabled={busy} onClick={() => void shareForm(form, true)}>Rotate link</button>}{can("website.edit") && <button className="text-control" disabled={busy} onClick={() => void run(() => patch(`/api/v1/website-content/forms/${form.id}`, { expected_version: form.version, status: form.status === "active" ? "archived" : "active" }), "Form updated.")}>{form.status === "active" ? "Archive" : "Restore"}</button>}{can("website.edit") && <button className="text-control danger-control" disabled={busy} onClick={() => void (async () => { if (!(await confirm({ message: `Delete “${form.name}”? This cannot be undone.`, danger: true, confirmLabel: "Delete" }))) return; await run(() => del(`/api/v1/website-content/forms/${form.id}`), "Form deleted."); })()}>Delete</button>}</div></article>)}</div>
     </section>}
 
     {tab === "blog" && <section className="surface-card">

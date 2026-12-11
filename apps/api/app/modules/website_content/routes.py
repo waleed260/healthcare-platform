@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 from uuid import UUID
 
-from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, Response, status
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from app.db.session import get_db
 from app.db.tenant import set_tenant_context
 from app.modules.appointments.rate_limit import consume_public_management_limit
 from app.modules.audit.service import record_event
+from app.modules.files.storage import read_private_object, read_public_object
 from app.modules.identity.routes import _error
 from app.modules.website_content.schemas import FormCreate, FormUpdate, PostCreate, PostStatus, PostUpdate, TestimonialCreate, TestimonialModerate, validate_answers, FormSubmission
 from app.modules.websites.routes import _authorized, _csrf, _public_slug_clinic_id
@@ -33,7 +35,11 @@ def _audit(db: Session, session: dict, request: Request, action: str, entity: st
 
 
 # ---------------------------------------------------------------- forms
-_FORM_COLUMNS = "id, name, fields, action, specialty_id, branch_id, notify_user_ids, success_message, status, version, updated_at"
+_FORM_COLUMNS = "id, name, fields, action, specialty_id, branch_id, notify_user_ids, success_message, status, public_slug, version, updated_at"
+
+
+def _new_public_slug() -> str:
+    return secrets.token_urlsafe(18).rstrip("=")
 
 
 def _check_form_refs(db: Session, clinic_id: UUID, specialty_id: UUID | None, branch_id: UUID | None, notify: list[UUID]) -> None:
@@ -61,10 +67,10 @@ def form_create(payload: FormCreate, request: Request, db: Session = Depends(get
     _check_form_refs(db, session["clinic_id"], payload.specialty_id, payload.branch_id, payload.notify_user_ids)
     try:
         row = db.execute(text(f"""
-            INSERT INTO website_forms (clinic_id, name, fields, action, specialty_id, branch_id, notify_user_ids, success_message)
-            VALUES (:c, :name, CAST(:fields AS jsonb), :action, :specialty_id, :branch_id, :notify, :success)
+            INSERT INTO website_forms (clinic_id, name, fields, action, specialty_id, branch_id, notify_user_ids, success_message, public_slug)
+            VALUES (:c, :name, CAST(:fields AS jsonb), :action, :specialty_id, :branch_id, :notify, :success, :slug)
             RETURNING {_FORM_COLUMNS}
-        """), {"c": session["clinic_id"], "name": payload.name, "fields": json.dumps([f.model_dump() for f in payload.fields]), "action": payload.action, "specialty_id": payload.specialty_id, "branch_id": payload.branch_id, "notify": payload.notify_user_ids, "success": payload.success_message}).mappings().one()
+        """), {"c": session["clinic_id"], "name": payload.name, "fields": json.dumps([f.model_dump() for f in payload.fields]), "action": payload.action, "specialty_id": payload.specialty_id, "branch_id": payload.branch_id, "notify": payload.notify_user_ids, "success": payload.success_message, "slug": _new_public_slug()}).mappings().one()
     except IntegrityError as exc:
         db.rollback()
         raise _error("DUPLICATE", "A form with this name already exists.", status.HTTP_409_CONFLICT) from exc
@@ -118,11 +124,7 @@ def public_form(clinic_slug: str, form_id: UUID, request: Request, db: Session =
     return {"data": dict(row), "meta": {"request_id": request.state.request_id, "cache_control": "public, max-age=60"}}
 
 
-@public_router.post("/forms/{form_id}/submit", status_code=status.HTTP_201_CREATED)
-def public_form_submit(clinic_slug: str, form_id: UUID, payload: FormSubmission, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db)) -> dict:
-    clinic_id = _public_slug_clinic_id(db, clinic_slug)
-    if clinic_id is None:
-        raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
+def _submit_public_form(clinic_id: UUID, form_id: UUID, payload: FormSubmission, request: Request, idempotency_key: str | None, db: Session) -> dict:
     if not idempotency_key or not idempotency_key.strip() or len(idempotency_key.strip()) > 128:
         raise _error("INVALID_INPUT", "An Idempotency-Key header is required.", status.HTTP_400_BAD_REQUEST)
     form = db.execute(text("SELECT id, name, fields, action, specialty_id, branch_id, notify_user_ids, success_message FROM website_forms WHERE clinic_id = :c AND id = :id AND status = 'active'"), {"c": clinic_id, "id": form_id}).mappings().one_or_none()
@@ -159,6 +161,87 @@ def public_form_submit(clinic_slug: str, form_id: UUID, payload: FormSubmission,
             db.execute(text("INSERT INTO notifications (clinic_id, user_id, kind, title, body) VALUES (:c, :u, 'lead.new', :title, :body) ON CONFLICT DO NOTHING"), {"c": clinic_id, "u": user_id, "title": f"New {'appointment request' if form['action'] == 'appointment_request' else 'enquiry'}: {mapped.get('full_name', '')[:80]}", "body": f"Submitted via “{form['name']}”."})
     db.commit()
     return {"data": {"duplicate": duplicate, "message": form["success_message"]}, "meta": {"request_id": request.state.request_id}}
+
+
+@public_router.post("/forms/{form_id}/submit", status_code=status.HTTP_201_CREATED)
+def public_form_submit(clinic_slug: str, form_id: UUID, payload: FormSubmission, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db)) -> dict:
+    clinic_id = _public_slug_clinic_id(db, clinic_slug)
+    if clinic_id is None:
+        raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
+    return _submit_public_form(clinic_id, form_id, payload, request, idempotency_key, db)
+
+
+# ---------------------------------------------------------------- shareable form links
+
+
+@router.post("/forms/{form_id}/share-link")
+def form_share_link(form_id: UUID, request: Request, rotate: bool = Query(default=False), db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
+    """Return the clinic's shareable link, optionally rotating it so the old one dies."""
+    session = _write(request, db, session_token, csrf_token)
+    slug = _new_public_slug() if rotate else None
+    row = db.execute(text("""
+        UPDATE website_forms
+        SET public_slug = CASE WHEN :rotate THEN :slug ELSE COALESCE(public_slug, :slug) END,
+            version = version + 1, updated_at = now()
+        WHERE clinic_id = :c AND id = :id AND status = 'active'
+        RETURNING id, public_slug, version
+    """), {"c": session["clinic_id"], "id": form_id, "rotate": rotate, "slug": slug or _new_public_slug()}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
+    clinic_slug = db.execute(text("SELECT slug FROM clinics WHERE id = :id"), {"id": session["clinic_id"]}).scalar_one()
+    _audit(db, session, request, "website.form.share_link", "website_form", form_id, rotated=rotate)
+    db.commit()
+    return {"data": {"id": row["id"], "public_slug": row["public_slug"], "clinic_slug": clinic_slug, "path": f"/f/{clinic_slug}/{row['public_slug']}", "version": row["version"]}, "meta": {"request_id": request.state.request_id}}
+
+
+@public_router.get("/logo")
+def public_clinic_logo(clinic_slug: str, db: Session = Depends(get_db)) -> Response:
+    """Public letterhead logo for this clinic's shared forms and site."""
+    clinic_id = _public_slug_clinic_id(db, clinic_slug)
+    row = db.execute(text("""
+        SELECT m.storage_key, m.public_storage_key, m.mime_type, m.is_public
+        FROM clinics c
+        JOIN website_media m ON m.clinic_id = c.id AND m.id = c.logo_media_id
+        WHERE c.id = :clinic_id AND c.status = 'active' AND c.archived_at IS NULL
+    """), {"clinic_id": clinic_id}).mappings().one_or_none() if clinic_id else None
+    db.commit()
+    if row is None:
+        raise _error("NOT_FOUND", "Logo not found.", status.HTTP_404_NOT_FOUND)
+    key = row["public_storage_key"] if row["is_public"] and row["public_storage_key"] else row["storage_key"]
+    try:
+        content = read_public_object(key) if row["is_public"] and row["public_storage_key"] else read_private_object(key)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _error("NOT_FOUND", "Logo not found.", status.HTTP_404_NOT_FOUND) from exc
+    return Response(content, media_type=row["mime_type"], headers={"Cache-Control": "public, max-age=300"})
+
+
+@public_router.get("/forms/by-slug/{public_slug}")
+def public_form_by_slug(clinic_slug: str, public_slug: str, request: Request, db: Session = Depends(get_db)) -> dict:
+    clinic_id = _public_slug_clinic_id(db, clinic_slug)
+    row = db.execute(text("""
+        SELECT f.id, f.name, f.fields, f.success_message,
+               c.name AS clinic_name, c.logo_media_id AS clinic_logo_media_id,
+               c.address_line AS clinic_address, c.phone AS clinic_phone, c.email AS clinic_email,
+               (SELECT w.brand->>'primary_color' FROM websites w WHERE w.clinic_id = c.id AND w.archived_at IS NULL ORDER BY w.updated_at DESC LIMIT 1) AS primary_color
+        FROM website_forms f
+        JOIN clinics c ON c.id = f.clinic_id
+        WHERE f.clinic_id = :c AND f.public_slug = :slug AND f.status = 'active'
+    """), {"c": clinic_id, "slug": public_slug}).mappings().one_or_none() if clinic_id else None
+    if row is None:
+        raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
+    db.commit()
+    return {"data": dict(row), "meta": {"request_id": request.state.request_id, "cache_control": "public, max-age=60"}}
+
+
+@public_router.post("/forms/by-slug/{public_slug}/submit", status_code=status.HTTP_201_CREATED)
+def public_form_submit_by_slug(clinic_slug: str, public_slug: str, payload: FormSubmission, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db)) -> dict:
+    clinic_id = _public_slug_clinic_id(db, clinic_slug)
+    if clinic_id is None:
+        raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
+    form_id = db.execute(text("SELECT id FROM website_forms WHERE clinic_id = :c AND public_slug = :slug AND status = 'active'"), {"c": clinic_id, "slug": public_slug}).scalar_one_or_none()
+    if form_id is None:
+        raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
+    return _submit_public_form(clinic_id, form_id, payload, request, idempotency_key, db)
 
 
 # ---------------------------------------------------------------- blog
