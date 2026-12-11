@@ -2501,7 +2501,7 @@ legend{font-size:var(--text-xs)}
 .schedule-content .calendar-appointment { background:var(--status-tint,#fff); border-left:4px solid var(--status-color); transition:transform .15s ease, box-shadow .15s ease, background .15s ease; }
 .schedule-content .calendar-appointment:hover { transform:translateY(-2px); box-shadow:0 8px 22px rgba(39,76,66,.16); }
 .schedule-content .calendar-appointment span { color:var(--ink); }
-.schedule-content .status-legend-pill { background:var(--status-tint,#fff); border:1px solid color-mix(in srgb,var(--status-color) 35%,#fff); color:var(--status-color); padding:5px 10px; border-radius:999px; font-weight:600; }
+.schedule-content .status-legend-pill { background:var(--status-tint,#fff); border:1px solid color-mix(in srgb,var(--status-color) 35%,#fff); color:var(--ink); padding:5px 10px; border-radius:999px; font-weight:600; }
 .schedule-content .status-legend-pill i { background:var(--status-color); }
 .schedule-content .status-requested { --status-color:#c98a1f; --status-tint:#fef3e2; }
 .schedule-content .status-confirmed { --status-color:#1f8a66; --status-tint:#e3f5ee; }
