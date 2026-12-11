@@ -142,7 +142,7 @@ export default function SchedulePage() {
         <label>Status<select value={selectedStatus} onChange={(event) => setSelectedStatus(event.target.value)}><option value="">All statuses</option>{statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
       </section>
 
-      <div className="status-legend" aria-label="Appointment status legend">{statuses.map((status) => <span key={status}><i className={statusClass(status)} />{statusLabels[status]}</span>)}</div>
+      <div className="status-legend" aria-label="Appointment status legend">{statuses.map((status) => <span key={status} className={`status-legend-pill ${statusClass(status)}`}><i />{statusLabels[status]}</span>)}</div>
 
       <section tabIndex={0} aria-label="Schedule calendar" className={`calendar-grid calendar-${view} ${view === "month" ? "calendar-month" : ""}`}>
         <div className="calendar-weekdays">{days.slice(0, view === "month" ? 7 : days.length).map((day) => <span key={day.toISOString()}>{formatDay(day, { weekday: "short" })}</span>)}</div>
