@@ -280,6 +280,13 @@ export default function EncounterDetailPage() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    const name = (enc?.clinic_name || clinicName || "").trim();
+    if (!name) return;
+    const previous = document.title;
+    document.title = name;
+    return () => { document.title = previous; };
+  }, [enc?.clinic_name, clinicName]);
+  useEffect(() => {
     void api<CatalogService[]>("/api/v1/services?limit=100").then((d) => setCatalogServices((d ?? []).filter((s) => s.status === "active"))).catch(() => setCatalogLoadFailed(true));
     void api<InventoryProduct[]>("/api/v1/inventory/products?limit=100").then((d) => setInventoryProducts((d ?? []).filter((p) => p.status === "active"))).catch(() => setCatalogLoadFailed(true));
   }, []);
@@ -1126,20 +1133,7 @@ export default function EncounterDetailPage() {
                   <p className="enc-d-print-doctor">{docName(enc.doctor_name)}{enc.doctor_specialty && ` (${enc.doctor_specialty})`}</p>
                   <p className="enc-d-print-date">{fmtDateTime(enc.created_at)}</p>
                 </div>
-                {(enc.discharged_by_name || enc.discharge_datetime) && (
-                  <div>
-                    <span className="eyebrow">DISCHARGED BY</span>
-                    <p className="enc-d-print-doctor">{enc.discharged_by_name ?? docName(enc.doctor_name)}</p>
-                    {enc.discharge_datetime && <p className="enc-d-print-date">{fmtDateTime(enc.discharge_datetime)}</p>}
-                  </div>
-                )}
-                {enc.finalized_at && (
-                  <div>
-                    <span className="eyebrow">FINALIZED BY</span>
-                    <p className="enc-d-print-doctor">{enc.finalized_by_name ?? "—"}</p>
-                    <p className="enc-d-print-date">{fmtDateTime(enc.finalized_at)}</p>
-                  </div>
-                )}
+
               </div>
 
               {enc.internal_notes && <div className="enc-detail-internal-note"><span className="eyebrow">INTERNAL NOTES (NOT PRINTED)</span><p>{enc.internal_notes}</p></div>}

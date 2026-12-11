@@ -729,6 +729,20 @@ def domain_list(request: Request, cursor: str | None = Query(default=None, max_l
     return {"data": [dict(row) for row in rows], "meta": {"request_id": request.state.request_id, "next_cursor": next_cursor, "limit": limit}}
 
 
+@router.get("/{website_id}")
+def website_detail(website_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
+    session = _authorized(db, session_token, "website.read")
+    row = db.execute(text("""
+        SELECT id, name, template_key, brand, status, draft_version_id, live_version_id, version, created_at, updated_at
+        FROM websites
+        WHERE clinic_id = :clinic_id AND id = :website_id AND archived_at IS NULL
+    """), {"clinic_id": session["clinic_id"], "website_id": website_id}).mappings().one_or_none()
+    if row is None:
+        raise _error("NOT_FOUND", "Website not found.", status.HTTP_404_NOT_FOUND)
+    db.commit()
+    return {"data": dict(row), "meta": {"request_id": request.state.request_id}}
+
+
 @router.post("/{website_id}/preview-token")
 def preview_token_create(website_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
     session = _authorized(db, session_token, "website.read")

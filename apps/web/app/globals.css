@@ -1537,7 +1537,7 @@ legend{font-size:var(--text-xs)}
   .enc-run-head td{padding-bottom:7px}
   .enc-rh{display:flex;justify-content:space-between;align-items:baseline;gap:16px;border-bottom:2px solid var(--clay);padding-bottom:6px;font:600 9px/1.3 'DM Mono',monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--leaf)}
   .enc-rh span:last-child{color:var(--muted);font-weight:500;text-align:right}
-  .enc-rh-clinic{display:inline-flex;align-items:center;gap:7px}
+  .enc-rh-clinic{display:inline-flex;align-items:center;gap:7px;color:var(--clay);font-weight:700;background:linear-gradient(90deg,var(--leaf),var(--clay));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
   .enc-rh-logo{height:16px;width:auto;object-fit:contain}
   .enc-ph-clinic{margin:-10px 0 14px;font:500 9.5px/1.5 'DM Mono',monospace;letter-spacing:.04em;color:var(--muted)}
 
@@ -2479,3 +2479,36 @@ legend{font-size:var(--text-xs)}
 .lp-device img{border-radius:25px}
 .lp-hero .lp-screen{box-shadow:0 60px 120px rgba(0,0,0,.55),0 0 0 1px rgba(207,229,215,.12)}
 .lp-showcase-visual .lp-screen{max-width:640px}
+
+/* Schedule — colourful calendar redesign */
+.schedule-content .dash-topline h1 em { color: var(--clay); }
+.schedule-content .calendar-toolbar { background: linear-gradient(115deg,#1f4438 0%,#2f6b56 55%,#4a8a70 100%); color:#fff; border-radius:18px 18px 0 0; padding:18px 22px; }
+.schedule-content .calendar-toolbar h2 { color:#fff; }
+.schedule-content .calendar-toolbar .icon-button, .schedule-content .calendar-toolbar .today-button { background:rgba(255,255,255,.12); color:#fff; border:1px solid rgba(255,255,255,.25); }
+.schedule-content .calendar-toolbar .today-button { color:#f2d4b2; }
+.schedule-content .view-switcher { background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.25); }
+.schedule-content .view-switcher button { color:rgba(255,255,255,.75); border-left-color:rgba(255,255,255,.2); }
+.schedule-content .view-switcher button.active { background:#f2d4b2; color:#274c42; }
+.schedule-content .calendar-filters { background:linear-gradient(180deg,#fbfaf5,#f5f4ee); border-radius:0 0 18px 18px; }
+.schedule-content .calendar-filters label:nth-child(1) select { border-color:#74a889; }
+.schedule-content .calendar-filters label:nth-child(2) select { border-color:#5886b4; }
+.schedule-content .calendar-filters label:nth-child(3) select { border-color:#c98a1f; }
+.schedule-content .calendar-filters label:nth-child(4) select { border-color:#cf754d; }
+.schedule-content .calendar-weekdays { background:linear-gradient(90deg,#274c42,#3d7361,#2e5f50); }
+.schedule-content .calendar-cell { background:linear-gradient(180deg,#fffdf8,#fbfaf5); }
+.schedule-content .calendar-cell.is-today { background:linear-gradient(160deg,#e6f6ea,#d5eede); box-shadow:inset 0 3px 0 var(--coral); }
+.schedule-content .calendar-cell:hover { background:#fff; transform:translateY(-1px); }
+.schedule-content .calendar-appointment { background:var(--status-tint,#fff); border-left:4px solid var(--status-color); transition:transform .15s ease, box-shadow .15s ease, background .15s ease; }
+.schedule-content .calendar-appointment:hover { transform:translateY(-2px); box-shadow:0 8px 22px rgba(39,76,66,.16); }
+.schedule-content .calendar-appointment span { color:var(--ink); }
+.schedule-content .status-legend-pill { background:var(--status-tint,#fff); border:1px solid color-mix(in srgb,var(--status-color) 35%,#fff); color:var(--status-color); padding:5px 10px; border-radius:999px; font-weight:600; }
+.schedule-content .status-legend-pill i { background:var(--status-color); }
+.schedule-content .status-requested { --status-color:#c98a1f; --status-tint:#fef3e2; }
+.schedule-content .status-confirmed { --status-color:#1f8a66; --status-tint:#e3f5ee; }
+.schedule-content .status-arrived { --status-color:#2f74c0; --status-tint:#e5f0fb; }
+.schedule-content .status-waiting { --status-color:#e2683a; --status-tint:#fdeee6; }
+.schedule-content .status-in-consultation { --status-color:#7b57c9; --status-tint:#efe9f8; }
+.schedule-content .status-completed { --status-color:#3c5149; --status-tint:#e8efec; }
+.schedule-content .status-cancelled { --status-color:#a3555c; --status-tint:#f5e9ea; }
+.schedule-content .status-no-show { --status-color:#c23b3b; --status-tint:#fbe7e7; }
+.schedule-content .status-rescheduled { --status-color:#2b8a9a; --status-tint:#e3f4f7; }
