@@ -19,7 +19,7 @@ type Session = { permissions?: string[]; clinic_slug?: string | null };
 
 const time = (v: string) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(v));
 const dayShort = (v: string) => new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(new Date(v));
-const todayLabel = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+const formatToday = (d: Date) => new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(d);
 async function getData<T>(url: string): Promise<T | null> {
   try { return await api<T>(url); } catch { return null; }
 }
@@ -68,6 +68,10 @@ export default function DashboardPage() {
   const [blockTimeOpen, setBlockTimeOpen] = useState(false);
   const [followUpOpen, setFollowUpOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // Server and browser can fall on different calendar days (timezone / midnight
+  // rollover). Render date-dependent bits after mount so SSR and hydration agree.
+  const [todayDate, setTodayDate] = useState<Date | null>(null);
+  const todayLabel = todayDate ? formatToday(todayDate) : "";
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -98,6 +102,7 @@ export default function DashboardPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load dashboard."); }
     finally { setLoading(false); }
   }, []);
+  useEffect(() => { setTodayDate(new Date()); }, []);
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
@@ -119,7 +124,7 @@ export default function DashboardPage() {
   }, [appointments]);
   const weekBars = useMemo(() => {
     const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    const now = new Date();
+    const now = todayDate ?? new Date();
     const dayOfWeek = (now.getDay() + 6) % 7;
     const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek);
     const weekEnd = new Date(weekStart.getTime() + 7 * 86400000);
@@ -128,8 +133,8 @@ export default function DashboardPage() {
     for (const a of thisWeek) { const l = labels[(new Date(a.starts_at).getDay() + 6) % 7]; counts.set(l, (counts.get(l) ?? 0) + 1); }
     const values = labels.map((l) => counts.get(l) ?? 0);
     const max = Math.max(1, ...values);
-    return labels.map((l, i) => ({ label: l, value: values[i], pct: Math.round((values[i] / max) * 100), today: i === dayOfWeek }));
-  }, [appointments]);
+    return labels.map((l, i) => ({ label: l, value: values[i], pct: Math.round((values[i] / max) * 100), today: todayDate ? i === dayOfWeek : false }));
+  }, [appointments, todayDate]);
 
   /* Compare today with the average of the weekdays so far this week. */
   const apptDelta = useMemo(() => {
