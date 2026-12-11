@@ -4,6 +4,9 @@ export type ApiEnvelope<T> = { data?: T; error?: { code?: string; message?: stri
 
 const SESSION_CACHED = new Set(["/api/v1/auth/me", "/api/v1/clinic/context"]);
 const REF_CACHED = new Set(["/api/v1/branches?limit=100", "/api/v1/doctors?limit=100", "/api/v1/services?limit=100", "/api/v1/specialties", "/api/v1/staff/users?limit=100"]);
+// Short-TTL cache for heavy aggregate endpoints so dashboard/reporting don't refetch
+// on every navigation or tab switch; mutations invalidate these below.
+const SHORT_CACHED = new Set(["/api/v1/operations/dashboard-summary", "/api/v1/operations/reporting-summary"]);
 
 // Single place where auth-expiry sends the user back to login. Preserves the deep
 // link as ?next= so the login page can return the user exactly where they were.
@@ -33,10 +36,15 @@ export async function api<T>(url: string, init?: globalThis.RequestInit, fallbac
   const isGet = !init?.method || init.method === "GET";
   if (isGet && SESSION_CACHED.has(url)) return cachedFetch<T>(url, 60_000);
   if (isGet && REF_CACHED.has(url)) return cachedRefData<T>(url);
-  if (!isGet) for (const cached of REF_CACHED) invalidateCache(cached);
-  // cache: "no-store" on every request — the API's Cache-Control: max-age=30
-  // on GETs otherwise serves stale rows to the browser after a mutation.
-  const response = await fetch(url, { credentials: "include", cache: "no-store", ...init });
+  if (isGet && SHORT_CACHED.has(url)) return cachedFetch<T>(url, 15_000);
+  if (!isGet) {
+    for (const cached of REF_CACHED) invalidateCache(cached);
+    for (const cached of SHORT_CACHED) invalidateCache(cached);
+  }
+  // Mutations must never be cached; GETs honour the API's Cache-Control (max-age=30)
+  // so the browser can serve repeat navigations without a round-trip, while our
+  // in-memory cache + invalidation keep data fresh after writes.
+  const response = await fetch(url, { credentials: "include", cache: isGet ? "default" : "no-store", ...init });
   const payload = await response.json().catch(() => null) as ApiEnvelope<T> | null;
   if (!response.ok) {
     if (response.status === 401) {
@@ -70,7 +78,7 @@ export type Page<T> = { data: T[]; nextCursor: string | null };
 
 // Like api(), but keeps meta.next_cursor so callers can page through cursor-paginated lists.
 export async function apiPage<T>(url: string, fallback = "The request could not be completed."): Promise<Page<T>> {
-  const response = await fetch(url, { credentials: "include", cache: "no-store" });
+  const response = await fetch(url, { credentials: "include", cache: "default" });
   const payload = await response.json().catch(() => null) as { data?: T[]; meta?: { next_cursor?: string | null }; error?: { message?: string } } | null;
   if (!response.ok) {
     if (response.status === 401) {
