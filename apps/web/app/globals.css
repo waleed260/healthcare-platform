@@ -2479,3 +2479,8 @@ legend{font-size:var(--text-xs)}
 .lp-device img{border-radius:25px}
 .lp-hero .lp-screen{box-shadow:0 60px 120px rgba(0,0,0,.55),0 0 0 1px rgba(207,229,215,.12)}
 .lp-showcase-visual .lp-screen{max-width:640px}
+
+/* — Keyboard skip link (workspace shell) — */
+.skip-link{position:fixed;top:10px;left:10px;z-index:200;padding:10px 16px;border-radius:8px;background:var(--leaf);color:#fff;font-size:13px;text-decoration:none;transform:translateY(-160%);transition:transform .15s ease}
+.skip-link:focus{transform:translateY(0)}
+.workspace-body:focus{outline:none}

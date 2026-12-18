@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="care/fully">
+  <rect width="64" height="64" rx="14" fill="#274c42"/>
+  <text x="32" y="44" text-anchor="middle" font-family="DM Sans, Helvetica, Arial, sans-serif" font-size="34" font-weight="700" fill="#fbfaf5">c</text>
+  <rect x="40" y="18" width="6" height="30" rx="2" transform="rotate(18 43 33)" fill="#e77b5c"/>
+  <text x="46" y="48" text-anchor="middle" font-family="DM Sans, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#cfe5d7">f</text>
+</svg>
