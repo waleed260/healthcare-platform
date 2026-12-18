@@ -119,7 +119,8 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
   }, []);
 
   return <div className="workspace-layout">
-    <aside className={`workspace-sidebar ${mobileNavOpen ? "sidebar-open" : ""}`} aria-label="Authenticated workspace navigation">
+    <a className="skip-link" href="#workspace-main">Skip to main content</a>
+    <aside id="workspace-sidebar" className={`workspace-sidebar ${mobileNavOpen ? "sidebar-open" : ""}`} aria-label="Authenticated workspace navigation">
       <Link className="workspace-brand" href="/">care<span>/</span>fully</Link>
       <nav className="workspace-nav">
         {visibleGroups.map((group) => {
@@ -159,7 +160,7 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
     <div className="workspace-stage">
       <header className="workspace-topbar">
         <div>
-          <button className="mobile-nav-toggle" type="button" aria-label="Toggle navigation" onClick={() => setMobileNavOpen((v) => !v)}>☰</button>
+          <button className="mobile-nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="workspace-sidebar" onClick={() => setMobileNavOpen((v) => !v)}>☰</button>
           <p className="workspace-context">{session ? "Signed in" : "Checking access…"}</p>
           <span className="workspace-greeting">{greeting()}, <em>{session?.display_name ?? "team"}.</em></span>
         </div>
@@ -182,7 +183,7 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       {connectionIssue && <div className="workspace-connection-alert" role="alert" style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "center" }}>The API server could not be reached. Check your internet connection or try again. <button className="button button-secondary" type="button" style={{ fontSize: 11, padding: "4px 12px" }} onClick={() => window.location.reload()}>Reload</button> <button className="ghost-button" type="button" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => redirectToLogin()}>Sign in</button></div>}
-      <div className="workspace-body">{children}</div>
+      <main id="workspace-main" className="workspace-body" tabIndex={-1}>{children}</main>
     </div>
   </div>;
 }
