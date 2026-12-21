@@ -60,7 +60,7 @@ export default function GovernancePage() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "The policy could not be assigned."); }
     finally { setWorking(false); }
   }
-  return <main className="workspace-page governance-content" aria-busy={loading}>
+  return <div className="workspace-page governance-content" aria-busy={loading}>
     <div className="workspace-page-header"><div><p className="eyebrow">PLATFORM ADMIN · RETENTION</p><h1>Approve <em>carefully.</em></h1><p className="workspace-page-intro">Create jurisdiction-specific policies as inactive drafts. Approval and clinic assignment are separate, auditable actions.</p></div><button className="button button-primary" type="button" onClick={() => void load()} disabled={loading}>Refresh <span>↻</span></button></div>
     {error && <div className="workspace-alert" role="alert"><strong>{error}</strong><button className="ghost-button" type="button" onClick={() => void load()}>Try again <span>→</span></button></div>}
     {notice && <div className="workspace-alert governance-notice" role="status">{notice}</div>}
@@ -85,5 +85,5 @@ export default function GovernancePage() {
     <form className="surface-card governance-assign" onSubmit={assignPolicy}><div className="surface-card-heading"><div><p className="eyebrow">EXPLICIT ASSIGNMENT</p><h2>Attach an approved policy</h2></div></div>
       <div className="manage-form"><div className="form-grid"><label htmlFor="policy-select">Approved policy<select id="policy-select" value={selectedPolicy} onChange={(event) => setSelectedPolicy(event.target.value)} required><option value="">Select an approved policy</option>{policies.filter((policy) => policy.active).map((policy) => <option value={policy.id} key={policy.id}>{policy.name} · {policy.jurisdiction}</option>)}</select></label><label htmlFor="clinic-select">Clinic<select id="clinic-select" value={selectedClinic} onChange={(event) => setSelectedClinic(event.target.value)} required><option value="">Select a clinic</option>{clinics.map((clinic) => <option value={clinic.id} key={clinic.id}>{clinic.name} · {clinic.status}</option>)}</select></label></div><div className="form-actions"><button className="button button-primary" type="submit" disabled={working || !selectedPolicy || !selectedClinic}>Assign policy <span>→</span></button></div></div>
     </form>
-  </main>;
+  </div>;
 }

@@ -562,7 +562,7 @@ export default function PatientDetailPage() {
   }
 
   return (
-    <main className="dash-content patient-detail-content" aria-busy={loading}>
+    <div className="dash-content patient-detail-content" aria-busy={loading}>
       <Link className="back-link" href="/patients">← Patient directory</Link>
 
       {error && (
@@ -1322,6 +1322,6 @@ export default function PatientDetailPage() {
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

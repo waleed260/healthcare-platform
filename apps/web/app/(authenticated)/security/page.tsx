@@ -105,7 +105,7 @@ export default function SecurityPage() {
   const mfa = overview?.mfa;
   const sessions = overview?.sessions ?? [];
   const otherCount = sessions.filter((s) => !s.current).length;
-  return <main className="workspace-page security-page">
+  return <div className="workspace-page security-page">
     <div className="workspace-page-header">
       <div>
         <p className="eyebrow">ACCOUNT · SAFE BY DEFAULT</p>
@@ -204,5 +204,5 @@ export default function SecurityPage() {
         {overview.google_sign_in && <p className="field-note" style={{ padding: "12px 20px" }}>Google sign-in is available for accounts whose email matches an invited user.</p>}
       </section>
     </>}
-  </main>;
+  </div>;
 }

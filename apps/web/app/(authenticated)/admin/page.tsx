@@ -343,9 +343,9 @@ export default function AdminPage() {
   const activeSessions = support.filter((s) => !s.revoked_at && new Date(s.expires_at) > new Date());
 
   if (!isAdmin && !loading) {
-    return <main className="workspace-page">
+    return <div className="workspace-page">
       <div className="workspace-page-header"><div><p className="eyebrow">PLATFORM</p><h1>Access <em>restricted.</em></h1><p className="workspace-page-intro">You need platform administrator privileges to view this console.</p></div></div>
-    </main>;
+    </div>;
   }
 
   const tabs: { key: Tab; label: string; count?: number }[] = [
@@ -358,7 +358,7 @@ export default function AdminPage() {
     { key: "announcements", label: "Announcements", count: announcements.length },
     { key: "business", label: "Business" },
   ];
-  return <main className="workspace-page admin-page">
+  return <div className="workspace-page admin-page">
     <div className="workspace-page-header platform-owner-header">
       <div>
         <p className="eyebrow">PLATFORM OWNER · DEVELOPER CONSOLE</p>
@@ -738,5 +738,5 @@ export default function AdminPage() {
         </div>}
       </Drawer>
     </>}
-  </main>;
+  </div>;
 }

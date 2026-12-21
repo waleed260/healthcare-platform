@@ -147,7 +147,7 @@ export default function QueuePage() {
     finally { setWorking(null); }
   }
 
-  return <main className="dash-content queue-content" aria-busy={loading}>
+  return <div className="dash-content queue-content" aria-busy={loading}>
     <div className="dash-topline">
       <div><h1>Queue</h1></div>
       <div className="queue-header-actions">
@@ -215,5 +215,5 @@ export default function QueuePage() {
       </article>)}</div>}
       {nextCursor && !error && <button className="button button-secondary queue-load-more" type="button" onClick={() => void load(nextCursor, true)} disabled={loading} aria-label="Load more queue entries">{loading ? "Loading…" : "Load more entries"}<span>↓</span></button>}
     </div>
-  </main>;
+  </div>;
 }

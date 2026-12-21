@@ -243,7 +243,7 @@ export default function PackagesPage() {
     { label: "EXPIRING · 30D", value: overview.expiring_30d, note: "active packages" },
   ];
 
-  return <main className="workspace-page packages-page">
+  return <div className="workspace-page packages-page">
     <div className="workspace-page-header">
       <div>
         <p className="eyebrow">BUSINESS · SESSION-BASED CARE</p>
@@ -495,5 +495,5 @@ export default function PackagesPage() {
         </div>
       </div>}
     </Drawer>
-  </main>;
+  </div>;
 }

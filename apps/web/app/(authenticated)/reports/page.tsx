@@ -441,7 +441,7 @@ export default function ReportsPage() {
     {key === "builder" && <ReportBuilder canManage={permissions.includes("report.manage")} />}
   </div>;
 
-  return <main className="workspace-page reports-page">
+  return <div className="workspace-page reports-page">
     <div className="workspace-page-header">
       <div>
         <p className="eyebrow">BUSINESS</p>
@@ -498,5 +498,5 @@ export default function ReportsPage() {
 
       {panelFor(section)}
     </>}
-  </main>;
+  </div>;
 }

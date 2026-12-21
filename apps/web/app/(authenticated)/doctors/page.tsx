@@ -102,7 +102,7 @@ export default function DoctorsPage() {
   const archivedDoctors = doctors.filter((d) => d.status === "archived");
 
   return (
-    <main className="dash-content" aria-busy={loading}>
+    <div className="dash-content" aria-busy={loading}>
       <div className="dash-topline">
         <div>
           <p className="eyebrow">CLINICAL TEAM</p>
@@ -362,6 +362,6 @@ export default function DoctorsPage() {
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Adding…" : "Add doctor"} <span>→</span></button>
         </form>
       </Drawer>
-    </main>
+    </div>
   );
 }

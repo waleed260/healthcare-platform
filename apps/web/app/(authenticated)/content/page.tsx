@@ -150,7 +150,7 @@ export default function ContentPage() {
   const toggleTab = (next: Tab) => { setTab(next); setShowForm(false); setEditingPost(null); setSearch(""); };
   const pendingReviews = testimonials.filter((item) => item.status === "pending").length;
 
-  return <main className="workspace-page content-page">
+  return <div className="workspace-page content-page">
     <div className="workspace-page-header"><div><p className="eyebrow">WEBSITE · CONTENT</p><h1>Words and <em>forms</em> that work.</h1><p className="workspace-page-intro">Build lead and appointment-request forms, publish blog articles, and approve testimonials before they appear on your site.</p></div></div>
     {error && <div className="workspace-alert" role="alert"><strong>{error}</strong><button className="ghost-button" onClick={() => void load()}>Try again <span>→</span></button></div>}
 
@@ -285,5 +285,5 @@ export default function ContentPage() {
 
       <div className="invoice-list">{testimonials.length === 0 && <div className="dashboard-empty"><strong>No testimonials yet</strong></div>}{testimonials.map((item) => <article className="invoice-row" key={item.id}><div className="invoice-mark">{item.show_rating !== false ? `${item.rating}★` : "···"}</div><div className="invoice-main"><h3>{displayName(item)}</h3><p className="content-excerpt">{item.body}</p><small>{item.rating} of 5 · {item.display_name === "initials" ? "Initials only" : item.display_name === "anonymous" ? "Anonymous" : "Full name"}{item.show_rating === false ? " · Rating hidden" : ""}</small></div><div className="invoice-actions"><span className={`pipeline-status status-${item.status === "approved" ? "paid" : item.status === "pending" ? "contacted" : "void"}`}>{item.status}</span>{can("website.publish") && <span className="receipt-links">{item.status !== "approved" && <button className="text-control" disabled={busy} onClick={() => void moderate(item, "approved")}>Approve</button>}{item.status !== "rejected" && <button className="text-control" disabled={busy} onClick={() => void moderate(item, "rejected")}>Reject</button>}</span>}{can("website.edit") && <button className="text-control danger-control" disabled={busy} onClick={() => void (async () => { if (!(await confirm({ message: `Delete “${displayName(item)}”? This cannot be undone.`, danger: true, confirmLabel: "Delete" }))) return; await run(() => del(`/api/v1/website-content/testimonials/${item.id}`), "Testimonial deleted."); })()}>Delete</button>}</div></article>)}</div>
     </section>}
-  </main>;
+  </div>;
 }

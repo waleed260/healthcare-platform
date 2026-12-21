@@ -509,7 +509,7 @@ export default function ManagePage() {
 
 
   // ── Render ──
-  return <main className="workspace-page manage-page">
+  return <div className="workspace-page manage-page">
     <div className="workspace-page-header">
       <div><p className="eyebrow">MANAGEMENT</p><h1>Run the clinic, <em>your way.</em></h1><p className="workspace-page-intro">Services, staff and access in one place.</p></div>
       <div className="header-actions"><button className="button button-secondary" onClick={() => void load()} disabled={loading}>Refresh <span>↻</span></button></div>
@@ -953,7 +953,7 @@ export default function ManagePage() {
         {can("staff.manage") && <button className="button button-secondary" type="button" disabled={busy} onClick={() => { if (staffDetail) void resetStaffPassword(staffDetail); }}>Reset password</button>}
       </div>}
     </Drawer>
-  </main>;
+  </div>;
 }
 
 function StaffRolesForm({ userRoles, roles, canManage, isSelf, busy, onSave }: {

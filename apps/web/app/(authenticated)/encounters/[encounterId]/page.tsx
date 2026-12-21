@@ -533,11 +533,11 @@ export default function EncounterDetailPage() {
     setPickerSearch("");
   }
 
-  const pageRef = useRef<HTMLElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
 
   /* ── Loading / Error ──────────────────────────────────────────── */
-  if (loading) return <main className="dash-content"><div className="dashboard-empty" role="status"><strong>Loading encounter...</strong></div></main>;
-  if (error || !enc) return <main className="dash-content"><div className="workspace-alert" role="alert"><strong>{error ?? "Encounter not found."}</strong></div><Link className="button button-secondary" href="/encounters">Back</Link></main>;
+  if (loading) return <div className="dash-content"><div className="dashboard-empty" role="status"><strong>Loading encounter...</strong></div></div>;
+  if (error || !enc) return <div className="dash-content"><div className="workspace-alert" role="alert"><strong>{error ?? "Encounter not found."}</strong></div><Link className="button button-secondary" href="/encounters">Back</Link></div>;
 
   const readonly = enc.status === "discharged" || enc.status === "finalized";
   const isDraft = enc.status === "draft";
@@ -556,7 +556,7 @@ export default function EncounterDetailPage() {
 
   /* ── Render ───────────────────────────────────────────────────── */
   return (
-    <main className="dash-content enc-detail-main" ref={pageRef}>
+    <div className="dash-content enc-detail-main" ref={pageRef}>
       {/* Header */}
       <div className="dash-topline">
         <div>
@@ -1196,7 +1196,7 @@ export default function EncounterDetailPage() {
           </div>
         )}
       </form>
-    </main>
+    </div>
   );
 }
 

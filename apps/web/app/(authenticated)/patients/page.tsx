@@ -69,7 +69,7 @@ export default function PatientsPage() {
   }
 
   return (
-    <main className="dash-content patient-content" aria-busy={loading}>
+    <div className="dash-content patient-content" aria-busy={loading}>
       <div className="dash-topline">
         <div>
           <h1>Patients</h1>
@@ -133,6 +133,6 @@ export default function PatientsPage() {
       </div>
 
       <AddPatientDrawer open={addOpen} onClose={() => setAddOpen(false)} onCreated={() => void reload()} />
-    </main>
+    </div>
   );
 }

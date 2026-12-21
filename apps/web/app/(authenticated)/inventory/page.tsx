@@ -499,7 +499,7 @@ export default function InventoryPage() {
 
   /* ── render ────────────────────────────────────────────────────── */
 
-  return <main className="workspace-page inventory-page">
+  return <div className="workspace-page inventory-page">
     <div className="workspace-page-header">
       <div>
         <p className="eyebrow">OPERATIONS</p>
@@ -1087,5 +1087,5 @@ export default function InventoryPage() {
         @media screen { .print-only { display: none; } }
       `}</style>
     </div>}
-  </main>;
+  </div>;
 }

@@ -636,7 +636,7 @@ export default function WebsiteEditorPage() {
   /* ── Create form (no website) ── */
   if (!loading && !website) {
     return (
-      <main className="website-editor" aria-busy={loading}>
+      <div className="website-editor" aria-busy={loading}>
         <div className="dash-topline"><div><p className="eyebrow">Website</p><h1>Shape your <em>front door.</em></h1></div></div>
         {error && <div className="workspace-alert" role="alert"><strong>{error}</strong><button className="ghost-button" type="button" onClick={() => { setError(null); void load(); }}>Try again <span>→</span></button></div>}
         <form className="setup-card website-create" onSubmit={createWebsite}>
@@ -660,17 +660,17 @@ export default function WebsiteEditorPage() {
           </fieldset>
           <button className="button button-primary" type="submit" disabled={!canEdit || busy !== null}>Create draft <span>→</span></button>
         </form>
-      </main>
+      </div>
     );
   }
 
   if (loading || !website) {
-    return <main className="website-editor" aria-busy><div className="dash-topline"><div><p className="eyebrow">Website</p><h1>Loading<em>…</em></h1></div></div></main>;
+    return <div className="website-editor" aria-busy><div className="dash-topline"><div><p className="eyebrow">Website</p><h1>Loading<em>…</em></h1></div></div></div>;
   }
 
   /* ── Three-panel editor ── */
   return (
-    <main className="wb-editor" aria-busy={busy !== null}>
+    <div className="wb-editor" aria-busy={busy !== null}>
       {/* ═══ TOP BAR ═══ */}
       <header className="wb-topbar">
         <div className="wb-topbar-left">
@@ -1273,6 +1273,6 @@ export default function WebsiteEditorPage() {
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

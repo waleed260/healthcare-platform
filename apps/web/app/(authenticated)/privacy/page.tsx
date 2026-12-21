@@ -166,7 +166,7 @@ export default function PrivacyPage() {
 
   const pendingCount = requests.filter((r) => r.status === "requested").length;
   const activeExports = exports.filter((e) => e.status === "completed").length;
-  return <main className="workspace-page privacy-page">
+  return <div className="workspace-page privacy-page">
     <div className="workspace-page-header">
       <div>
         <p className="eyebrow">GOVERNANCE · IDENTITY · ERASURE</p>
@@ -278,5 +278,5 @@ export default function PrivacyPage() {
           </article>)}
         </div>}
     </section>
-  </main>;
+  </div>;
 }

@@ -228,7 +228,7 @@ export default function EncountersPage() {
   ], []);
 
   return (
-    <main className="dash-content">
+    <div className="dash-content">
       <div className="dash-topline">
         <div>
           <h1>Encounters</h1>
@@ -355,6 +355,6 @@ export default function EncountersPage() {
         )}
       </section>
       <AddPatientDrawer open={showAddPatient} onClose={() => setShowAddPatient(false)} onCreated={(p) => { setSelectedPatient({ id: p.id, full_name: p.full_name, mrn: null }); setPatientResults([]); setPatientSearch(""); setShowAddPatient(false); }} />
-    </main>
+    </div>
   );
 }

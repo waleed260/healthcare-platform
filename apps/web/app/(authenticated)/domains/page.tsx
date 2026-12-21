@@ -84,7 +84,7 @@ export default function DomainsPage() {
 
   const verified = domains.filter((d) => d.observed_status === "verified").length;
   const pending = domains.filter((d) => d.observed_status === "pending").length;
-  return <main className="workspace-page domains-page">
+  return <div className="workspace-page domains-page">
     <div className="workspace-page-header">
       <div>
         <p className="eyebrow">WEBSITE · DOMAINS</p>
@@ -175,5 +175,5 @@ export default function DomainsPage() {
         </div>
       </form>}
     </Drawer>
-  </main>;
+  </div>;
 }

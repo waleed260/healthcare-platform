@@ -167,7 +167,7 @@ export default function DashboardPage() {
     </section>;
   })();
 
-  return <main className="dashboard-overview" id="overview" aria-busy={loading}>
+  return <div className="dashboard-overview" id="overview" aria-busy={loading}>
     <div className="dash-topline"><div><h1>Today</h1><p className="dash-date">{todayLabel}</p></div><div className="header-actions">{permissions.includes("appointment.create") && <button className="button button-primary" type="button" onClick={() => setAddApptOpen(true)}>Book appointment <span>+</span></button>}</div></div>
     {error && <div className="workspace-alert" role="alert"><strong>{error}</strong><button className="ghost-button" type="button" onClick={() => void load()}>Try again <span>→</span></button></div>}
 
@@ -212,5 +212,5 @@ export default function DashboardPage() {
     <AddPatientDrawer open={addPatientOpen} onClose={() => setAddPatientOpen(false)} onCreated={() => void load()} />
     <BlockTimeDrawer open={blockTimeOpen} onClose={() => setBlockTimeOpen(false)} onCreated={() => void load()} />
     <FollowUpDrawer open={followUpOpen} onClose={() => setFollowUpOpen(false)} onCreated={() => void load()} />
-  </main>;
+  </div>;
 }

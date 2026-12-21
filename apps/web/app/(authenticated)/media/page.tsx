@@ -131,7 +131,7 @@ export default function MediaPage() {
 
   const cleanCount = items.filter((m) => m.scan_status === "clean").length;
   const pendingCount = items.filter((m) => m.scan_status === "pending_scan").length;
-  return <main className="workspace-page media-page">
+  return <div className="workspace-page media-page">
     <div className="workspace-page-header">
       <div>
         <p className="eyebrow">WEBSITE · MEDIA</p>
@@ -252,5 +252,5 @@ export default function MediaPage() {
         </div>
       </div>
     )}
-  </main>;
+  </div>;
 }

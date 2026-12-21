@@ -99,7 +99,7 @@ export default function FinancePage() {
     }
   }
   return (
-    <main className="dash-content finance-content" aria-busy={loading}>
+    <div className="dash-content finance-content" aria-busy={loading}>
       <div className="dash-topline">
         <div>
           <h1>Finance</h1>
@@ -183,6 +183,6 @@ export default function FinancePage() {
           </div>
         </section>
       )}
-    </main>
+    </div>
   );
 }

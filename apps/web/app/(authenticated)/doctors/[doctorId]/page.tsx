@@ -239,11 +239,11 @@ export default function DoctorDetailPage() {
       setBusy(false);
     }
   }
-  if (loading) return <main className="dash-content"><div className="dashboard-empty" role="status"><strong>Loading doctor profile…</strong></div></main>;
-  if (error || !doctor) return <main className="dash-content"><div className="workspace-alert" role="alert"><strong>{error ?? "Doctor not found."}</strong></div><Link className="button button-secondary" href="/doctors">Back to doctors</Link></main>;
+  if (loading) return <div className="dash-content"><div className="dashboard-empty" role="status"><strong>Loading doctor profile…</strong></div></div>;
+  if (error || !doctor) return <div className="dash-content"><div className="workspace-alert" role="alert"><strong>{error ?? "Doctor not found."}</strong></div><Link className="button button-secondary" href="/doctors">Back to doctors</Link></div>;
 
   return (
-    <main className="dash-content">
+    <div className="dash-content">
       <div className="dash-topline">
         <div>
           <p className="eyebrow"><Link href="/doctors" style={{ color: "var(--muted)" }}>DOCTORS</Link> · PROFILE</p>
@@ -505,7 +505,7 @@ export default function DoctorDetailPage() {
           )}
         </div>
       </>)}
-    </main>
+    </div>
   );
 }
 

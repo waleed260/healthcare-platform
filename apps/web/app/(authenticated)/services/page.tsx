@@ -177,7 +177,7 @@ export default function ServicesPage() {
     )},
   ];
 
-  return <main className="dash-content">
+  return <div className="dash-content">
     <div className="dash-topline">
       <div><h1>Services</h1></div>
       <div className="header-actions">
@@ -263,5 +263,5 @@ export default function ServicesPage() {
         </article>)}
       </div>}
     </Drawer>
-  </main>;
+  </div>;
 }

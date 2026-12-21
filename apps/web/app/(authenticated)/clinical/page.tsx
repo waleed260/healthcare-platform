@@ -109,7 +109,7 @@ export default function ClinicalPage() {
   const activePlans = plans.filter((p) => p.status === "active").length;
 
   return (
-    <main className="dash-content clinical-content" aria-busy={loading}>
+    <div className="dash-content clinical-content" aria-busy={loading}>
       <div className="dash-topline clinical-topline">
         <div>
           <p className="eyebrow">CLINICAL · CARE RECORDS</p>
@@ -319,6 +319,6 @@ export default function ClinicalPage() {
           </section>
         </div>
       )}
-    </main>
+    </div>
   );
 }

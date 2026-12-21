@@ -155,7 +155,7 @@ export default function OperationsPage() {
 
   useEffect(() => { void setupPush(); }, [setupPush]);
   return <>
-    <main className="dash-content operations-content" aria-busy={loading}>
+    <div className="dash-content operations-content" aria-busy={loading}>
       <div className="dash-topline">
         <div><h1>Operations</h1></div>
         <div className="header-actions">
@@ -199,7 +199,7 @@ export default function OperationsPage() {
         {pushState === "on" ? <p className="privacy-caption" role="status">Alerts are enabled on this device.</p> : (pushState === "off" || pushState === "error") && <button className="button button-secondary" type="button" onClick={() => void enablePush()} disabled={working !== null}>{working === "push" ? "Enabling…" : "Enable browser alerts"} <span>→</span></button>}
       </section>
       {refreshedAt && <p className="stale-note">Updated {refreshedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>}
-    </main>
+    </div>
     <FollowUpDrawer open={addFollowUpOpen} onClose={() => setAddFollowUpOpen(false)} onCreated={() => void load()} />
   </>;
 }

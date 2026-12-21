@@ -282,7 +282,7 @@ export default function BillingPage() {
   const outstanding = invoices.reduce((sum, inv) => sum + Math.max(inv.total_minor - inv.paid_minor, 0), 0);
   const openCount = invoices.filter((inv) => !["paid", "void", "refunded"].includes(inv.status)).length;
   return (
-    <main className="dash-content billing-content" aria-busy={loading || pageLoading}>
+    <div className="dash-content billing-content" aria-busy={loading || pageLoading}>
       <div className="dash-topline">
         <div>
           <h1>Billing</h1>
@@ -525,6 +525,6 @@ export default function BillingPage() {
           </form>
         </div>
       )}
-    </main>
+    </div>
   );
 }
