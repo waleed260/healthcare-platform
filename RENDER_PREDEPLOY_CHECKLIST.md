@@ -1,8 +1,8 @@
 # Pre-Deploy Checklist
 
-## Readiness Decision: **BLOCKED**
+## Readiness Decision: **CODE READY — LIVE DEPLOY PENDING (no card)**
 
-All code/configuration work is complete. Deployment is blocked on Render billing verification and Neon secret entry.
+All code/configuration work is complete and verified. The user declined adding a card, so Render is not usable for this account. Use the no-card plan in `docs/BACKEND_DEPLOYMENT_PLAN.md` (Neon Free + no-card Docker host); deploy at the end.
 
 ---
 
