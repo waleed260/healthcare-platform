@@ -1,7 +1,8 @@
 # Backend Full Deployment Plan (no card)
 
-Status (2026-12-21): **code ready, live deploy not started yet** — user asked to complete the
-backend plan/code first and deploy at the end, and **no payment card** may be added.
+Status (2026-12-21): **Steps A and B done; Step C blocked on a host account login** — user asked
+to complete the backend plan/code first and deploy at the end, and **no payment card** may be
+added.
 
 ## 1. Backend readiness (verified)
 
@@ -41,7 +42,26 @@ The backend is host-agnostic: `Dockerfile` reads `$PORT` (default 8000), runs mi
 
 ## 4. Steps
 
-### Step A — Neon database (no card)
+### Step A — Neon database (DONE, 2026-12-21)
+
+Done via the Vercel marketplace Neon integration (Free plan `free_v3`, region `fra1`,
+resource `healthcare-db`, Neon project `jolly-hall-03595131`, no card):
+
+- `infra/neon/provision.sh` ran against the Neon direct owner URL: runtime role
+  `healthcare_runtime` created, all migrations applied (alembic head
+  `0111_website_form_share_links`, PostgreSQL 18.7).
+- Checks passed: runtime SELECT on every public table, `runtime read plans: 2`,
+  `runtime can INSERT clinics: true`, `runtime role owns tables: 0`.
+- A platform-admin account was created for `vkdeku20@gmail.com` (password is only in the local
+gitignored `.env.deploy.local`; change it on first login).
+- The resource was disconnected from the frontend Vercel project after pulling credentials, so
+no DB env vars remain on the frontend project.
+- Local staging env (pooled runtime `DATABASE_URL`, direct owner
+  `DATABASE_MIGRATION_URL`, session/encryption keys) is stored in gitignored
+  `.env.deploy.local`. App boot against Neon with `APP_ENV=staging` passed: `/health/ready`
+  200 `{"status":"ready"}`, `/health/live` 200, pool warmed, embedded scan worker started.
+
+Original manual steps (kept for reference / re-provisioning):
 
 1. Sign in at https://console.neon.tech (GitHub or email). Create a project (region close to
    the app; EU/Frankfurt preferred).
@@ -62,7 +82,15 @@ The backend is host-agnostic: `Dockerfile` reads `$PORT` (default 8000), runs mi
      `?sslmode=require` (app runtime).
    - `DATABASE_MIGRATION_URL` = direct host, owner role, `?sslmode=require` (migrations).
 
-### Step B — secrets and frontend URLs
+### Step B — secrets and frontend URLs (DONE, 2026-12-21)
+
+Generated and stored in the gitignored `.env.deploy.local` (never committed). Values:
+`APP_ENV=staging`, `WEB_CONCURRENCY=1`, `DB_POOL_SIZE=3`, `DB_MAX_OVERFLOW=5`,
+`DATABASE_CONNECT_TIMEOUT=10`, `SESSION_HMAC_KEY`, `FIELD_ENCRYPTION_KEYS`,
+`CSRF_ALLOWED_ORIGINS`/`CORS_ORIGINS`/`PUBLIC_APP_URL` set to the Vercel production URL,
+`FORWARDED_ALLOW_IPS=*` with `ALLOW_WILDCARD_FORWARDED_IPS=true`,
+`RUN_MIGRATIONS_ON_START=true`, `RUN_WORKER_IN_PROCESS=true`, `STORAGE_BACKEND=local`,
+`PORT=7860`.
 
 Generate once (store in a password manager; never commit):
 
@@ -94,7 +122,13 @@ Frontend origin (current Vercel URL): `https://web-eight-flax-pmiw08soee.vercel.
 | `RUN_WORKER_IN_PROCESS` | `true` |
 | `STORAGE_BACKEND` | `local` (staging only — see risks) |
 
-### Step C — deploy the API container
+### Step C — deploy the API container (BLOCKED: host login needed)
+
+No usable host account is logged in on this machine yet. HTTP check: `huggingface.co`
+responds 200 to curl but the Chrome profile got a CloudFront 403 in Playwright; Railway needs a
+GitHub/email login that is not present in the copied Chrome profile; the Vercel account has no
+marketplace hosting product. Remaining action: sign in to Railway (or Hugging Face) in the
+user's Chrome, or provide a host token, then deploy from `main`.
 
 **HF Spaces (recommended no-card):**
 1. Create a new Space → SDK **Docker** → CPU Basic (free).
@@ -109,7 +143,7 @@ Frontend origin (current Vercel URL): `https://web-eight-flax-pmiw08soee.vercel.
 `waleed260/healthcare-platform`, branch `main`; set Root Directory `apps/api`; Dockerfile build;
 add variables from Step B (leave `PORT` unset so Railway injects it).
 
-### Step D — live verification
+### Step D — live verification (NOT STARTED — needs Step C URL)
 
 1. `curl https://<api-host>/health/live` → 200.
 2. `curl https://<api-host>/health/ready` → 200 `{"status":"ready"}` (proves DB + storage).
