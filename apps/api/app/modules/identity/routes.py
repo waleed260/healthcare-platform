@@ -150,6 +150,8 @@ def me(request: Request, db: Session = Depends(get_db), session_token: str | Non
         if row is not None:
             clinic_slug = row["slug"]
             permissions = sorted(set(row["role_permissions"]).union(row["support_permissions"]))
+    if not get_settings().can_access_website(session.get("normalized_email")):
+        permissions = [code for code in permissions if not code.startswith("website.")]
     db.commit()
     return {"data": {"user_id": session["user_id"], "clinic_id": session["clinic_id"], "clinic_slug": clinic_slug, "display_name": session["display_name"], "email": session["normalized_email"], "is_platform_admin": bool(session.get("is_platform_admin", False)), "permissions": permissions}, "meta": {"request_id": request.state.request_id}}
 

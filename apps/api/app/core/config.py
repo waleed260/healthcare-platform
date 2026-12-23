@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     google_redirect_uri: str = ""
     public_app_url: str = "http://localhost:3000"
     public_website_domain: str = ""
+    # Temporary rollout gate: comma-separated account emails allowed to use the
+    # website module (website.read/edit/publish). Default limits it to the owner's
+    # account; set to an empty string to open the module to every role again.
+    website_access_emails: str = "vkdeku20@gmail.com"
     private_storage_root: str = "/tmp/healthcare-private"
     public_storage_root: str = "/tmp/healthcare-public"
     storage_backend: str = "local"
@@ -102,6 +106,16 @@ class Settings(BaseSettings):
     def push_enabled(self) -> bool:
         """Browser push delivery is optional; it requires a VAPID identity."""
         return bool(self.vapid_subject and self.vapid_private_key)
+
+    @property
+    def website_access_allowlist(self) -> set[str]:
+        return {email.strip().lower() for email in self.website_access_emails.split(",") if email.strip()}
+
+    def can_access_website(self, email: str | None) -> bool:
+        allowlist = self.website_access_allowlist
+        if not allowlist:
+            return True
+        return bool(email) and email.strip().lower() in allowlist
 
     @property
     def field_encryption_keys(self) -> tuple[str, ...]:

@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.modules.authorization.permissions import validate_permission_code
 
 
@@ -12,7 +13,19 @@ class ForbiddenError(RuntimeError):
     code = "FORBIDDEN"
 
 
+def _website_rollout_allows(db: Session, user_id: UUID) -> bool:
+    settings = get_settings()
+    if not settings.website_access_allowlist:
+        return True
+    email = db.execute(
+        text("SELECT normalized_email FROM users WHERE id = :user_id"), {"user_id": user_id}
+    ).scalar_one_or_none()
+    return settings.can_access_website(email)
+
+
 def has_permission(db: Session, user_id: UUID, clinic_id: UUID, permission_code: str, branch_id: UUID | None = None) -> bool:
+    if permission_code.startswith("website.") and not _website_rollout_allows(db, user_id):
+        return False
     # Not cached: role and branch-scope changes revoke sessions, and the next login on any
     # worker must see the new privileges immediately.
     branch_clause = ""
