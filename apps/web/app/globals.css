@@ -2484,3 +2484,15 @@ legend{font-size:var(--text-xs)}
 .skip-link{position:fixed;top:10px;left:10px;z-index:200;padding:10px 16px;border-radius:8px;background:var(--leaf);color:#fff;font-size:13px;text-decoration:none;transform:translateY(-160%);transition:transform .15s ease}
 .skip-link:focus{transform:translateY(0)}
 .workspace-body:focus{outline:none}
+.workspace-search{position:relative;width:clamp(220px,26vw,360px)}
+.workspace-search-input{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink);font:13px 'DM Sans',sans-serif}
+.workspace-search-input:focus{outline:none;border-color:var(--leaf);box-shadow:0 0 0 3px rgba(39,76,66,.12)}
+.workspace-search-panel{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:30;max-height:min(70vh,460px);overflow:auto;padding:8px 0;background:white;border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 40px rgba(28,41,40,.16)}
+.workspace-search-group{padding:4px 12px 6px}
+.workspace-search-group + .workspace-search-group{border-top:1px solid var(--line)}
+.workspace-search-item{display:grid;gap:2px;padding:7px 4px;border-radius:6px;color:var(--ink);text-decoration:none}
+.workspace-search-item:hover,.workspace-search-item:focus{background:var(--cream);outline:none}
+.workspace-search-item strong{font-size:13px;font-weight:600}
+.workspace-search-item small{color:var(--muted);font:10px 'DM Mono',monospace;text-transform:capitalize}
+.workspace-search-empty{margin:0;padding:10px 16px;color:var(--muted);font-size:12px}
+@media (max-width:900px){.workspace-search{width:160px}}

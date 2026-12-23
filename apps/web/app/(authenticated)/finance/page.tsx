@@ -12,6 +12,7 @@ type Expense = { id: string; category: string; description: string; amount_minor
 type Session = { permissions?: string[] };
 type Revenue = { start: string; end: string; providers: { provider_id: string | null; provider_name: string; revenue_minor: number; percent_bp: number | null; commission_minor: number }[]; total_revenue_minor: number; total_commission_minor: number };
 type Rule = { doctor_id: string; public_name: string; percent_bp: number; active: boolean };
+type Aging = { buckets: { key: string; label: string; invoice_count: number; outstanding_minor: number }[]; total_outstanding_minor: number; invoice_count: number; invoices: { id: string; invoice_number: string; patient_id: string; patient_name: string; patient_number: string | null; currency: string; status: string; total_minor: number; paid_minor: number; outstanding_minor: number; age_days: number; issued_at: string }[] };
 const CATEGORIES = ["rent", "salaries", "utilities", "supplies", "equipment", "marketing", "maintenance", "other"];
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -28,6 +29,7 @@ export default function FinancePage() {
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [revenue, setRevenue] = useState<Revenue | null>(null);
+  const [aging, setAging] = useState<Aging | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
   const [rangeStart, setRangeStart] = useState(() => new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10));
 
@@ -43,8 +45,9 @@ export default function FinancePage() {
         granted.includes("expense.read") ? api<Expense[]>("/api/v1/finance/expenses?limit=100") : Promise.resolve([]),
       ]);
       setSummary(summaryRow);
-      const [revenueRow, ruleRows] = await Promise.all([api<Revenue>(`/api/v1/finance/provider-revenue?start=${rangeStart}&end=${day}`).catch(() => null), api<Rule[]>("/api/v1/finance/commission-rules").catch(() => [])]);
+      const [revenueRow, ruleRows, agingRow] = await Promise.all([api<Revenue>(`/api/v1/finance/provider-revenue?start=${rangeStart}&end=${day}`).catch(() => null), api<Rule[]>("/api/v1/finance/commission-rules").catch(() => []), api<Aging>("/api/v1/finance/outstanding-aging").catch(() => null)]);
       setRevenue(revenueRow && typeof revenueRow === "object" && "providers" in revenueRow ? revenueRow : null);
+      setAging(agingRow && typeof agingRow === "object" && "buckets" in agingRow ? agingRow : null);
       setRules(Array.isArray(ruleRows) ? ruleRows : []);
       setExpenses(expenseRows ?? []);
     } catch (reason) {
@@ -128,6 +131,25 @@ export default function FinancePage() {
             {summary.payment_methods.length === 0 && <div className="dashboard-empty"><strong>No payments on this day</strong></div>}
             {summary.payment_methods.map((row) => <div className="report-list-row" key={row.method}><span>{label(row.method)} · {row.payments}</span><strong>{money(row.collected_minor, clinicCurrency)}</strong></div>)}
           </div>
+        </section>
+      )}
+
+      {aging && (
+        <section className="surface-card">
+          <div className="surface-card-heading"><div><p className="eyebrow">OUTSTANDING</p><h2>Outstanding balances</h2></div><span className="muted-mono">{aging.invoice_count} OPEN · {money(aging.total_outstanding_minor, clinicCurrency)}</span></div>
+          <div className="report-list">
+            {aging.buckets.map((bucket) => <div className="report-list-row" key={bucket.key}><span>{bucket.label} · {bucket.invoice_count} invoice{bucket.invoice_count === 1 ? "" : "s"}</span><strong>{money(bucket.outstanding_minor, clinicCurrency)}</strong></div>)}
+          </div>
+          {aging.invoices.length > 0 && (
+            <div className="invoice-list">
+              {aging.invoices.map((inv) => (
+                <article className="invoice-row" key={inv.id}>
+                  <div className="invoice-main"><h3>{inv.invoice_number}</h3><p>{inv.patient_name}{inv.patient_number ? ` · ${inv.patient_number}` : ""} · {inv.age_days} day{inv.age_days === 1 ? "" : "s"} old</p></div>
+                  <div className="invoice-actions"><strong>{money(inv.outstanding_minor, inv.currency)}</strong><span className="muted-mono">of {money(inv.total_minor, inv.currency)}</span></div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

@@ -11,11 +11,13 @@ test.describe("Clinical Encounter Workflow", () => {
   let encounters: Record<string, unknown>[] = [];
   let encounterVersion = 1;
   let encounterStatus = "draft";
+  let encounterPrescriptions: Record<string, unknown>[] = [];
 
   test.beforeEach(async ({ page }) => {
     encounters = [];
     encounterVersion = 1;
     encounterStatus = "draft";
+    encounterPrescriptions = [];
 
     await page.route("**/api/v1/**", async (route) => {
       const url = new URL(route.request().url());
@@ -112,7 +114,18 @@ test.describe("Clinical Encounter Workflow", () => {
           };
         }
       } else if (path.match(/\/encounters\/enc-\d+\/prescriptions$/) && method === "GET") {
-        data = [];
+        data = encounterPrescriptions;
+      } else if (path.match(/\/patients\/p1\/prescriptions$/) && method === "POST") {
+        const body = JSON.parse(await route.request().postData() ?? "{}");
+        const row = {
+          id: `rx-${encounterPrescriptions.length + 1}`, patient_id: "p1", encounter_id: body.encounter_id,
+          medication_name: body.medication_name, dosage: body.dosage ?? null, frequency: body.frequency ?? null,
+          duration: body.duration ?? null, instructions: body.instructions ?? null, status: "active", version: 1,
+          prescribed_at: new Date().toISOString(),
+        };
+        encounterPrescriptions.push(row);
+        data = row;
+        status = 201;
       } else if (path.match(/\/encounters\/enc-\d+\/invoice$/) && method === "GET") {
         data = null; // no invoice generated for these encounters (real API returns an object or null, never [])
       } else if (path.match(/\/encounters\/enc-1\/print$/) && method === "GET") {
@@ -166,11 +179,31 @@ test.describe("Clinical Encounter Workflow", () => {
     await page.goto("/encounters/enc-1");
     await expect(page.getByText("Sara Ahmed")).toBeVisible();
 
-    // Check all tabs are present (Vitals + Prescriptions merged into Arrival/Discharge + Medications).
-    const tabs = ["Arrival", "Patient", "Assessment", "Treatment", "Medications", "Discharge", "Summary"];
+    // Check all tabs are present (Vitals merged into Arrival/Discharge; Prescriptions is its own tab).
+    const tabs = ["Arrival", "Patient", "Assessment", "Treatment", "Medications", "Prescriptions", "Discharge", "Summary"];
     for (const tabName of tabs) {
       await expect(page.locator(".pipeline-tabs button", { hasText: tabName })).toBeVisible();
     }
+  });
+
+  test("record and list a prescription on the encounter", async ({ page }) => {
+    encounterStatus = "in_progress";
+    encounters.push({
+      id: "enc-1", clinic_id: "c1", patient_id: "p1", appointment_id: null,
+      doctor_id: "d1", encounter_type: "general", status: "in_progress",
+      chief_complaint: "Headache", diagnosis: null, created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(), version: 1, finalized_at: null,
+    });
+
+    await page.goto("/encounters/enc-1");
+    await page.locator(".pipeline-tabs button", { hasText: "Prescriptions" }).click();
+    await expect(page.getByText("No prescriptions")).toBeVisible();
+
+    await page.getByPlaceholder("Amoxicillin").fill("Ibuprofen");
+    await page.getByPlaceholder("500 mg").fill("400 mg");
+    await page.getByRole("button", { name: "Record prescription" }).click();
+    await expect(page.getByText("Ibuprofen")).toBeVisible();
+    await expect(page.getByText("400 mg")).toBeVisible();
   });
 
   test("navigate through tabs and verify content", async ({ page }) => {

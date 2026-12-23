@@ -1,13 +1,14 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, errorMessage, post } from "../_lib/client";
+import { api, apiPage, errorMessage, post } from "../_lib/client";
 import { useToast } from "../_lib/toast";
 import { useConfirm } from "../_lib/confirm";
 
 type MfaState = { enrolled: boolean; mandatory: boolean; recovery_codes_remaining: number };
 type SessionRow = { id: string; user_agent: string | null; ip_address: string | null; created_at: string; last_seen_at: string; current: boolean };
 type Overview = { mfa: MfaState; sessions: SessionRow[]; google_sign_in: boolean };
+type AuditRow = { id: string; actor_user_id: string | null; action: string; entity_type: string; entity_id: string | null; outcome: string; request_id: string | null; created_at: string };
 
 function ago(iso: string): string {
   const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -39,6 +40,11 @@ export default function SecurityPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
+  const [auditCursor, setAuditCursor] = useState<string | null>(null);
+  const [auditAllowed, setAuditAllowed] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditAction, setAuditAction] = useState("");
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -55,6 +61,26 @@ export default function SecurityPage() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  const loadAudit = useCallback(async (opts: { cursor?: string | null; action?: string } = {}) => {
+    setAuditLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: "50" });
+      if (opts.action) params.set("action", opts.action);
+      if (opts.cursor) params.set("cursor", opts.cursor);
+      const result = await apiPage<AuditRow>(`/api/v1/governance/audit?${params.toString()}`);
+      const rows = result.data;
+      setAuditRows((prev) => (opts.cursor ? [...prev, ...rows] : rows));
+      setAuditCursor(result.nextCursor);
+      setAuditAllowed(true);
+    } catch {
+      if (!opts.cursor) setAuditAllowed(false);
+    } finally {
+      setAuditLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadAudit(); }, [loadAudit]);
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     setBusy(true);
@@ -203,6 +229,30 @@ export default function SecurityPage() {
 
         {overview.google_sign_in && <p className="field-note" style={{ padding: "12px 20px" }}>Google sign-in is available for accounts whose email matches an invited user.</p>}
       </section>
+
+      {auditAllowed && (
+        <section className="surface-card" style={{ marginTop: 16 }}>
+          <div className="surface-card-heading">
+            <div><p className="eyebrow">CLINIC ACTIVITY</p><h2>Audit log</h2></div>
+            <label className="report-period">Action <input type="search" placeholder="e.g. appointment" value={auditAction} onChange={(e) => { const v = e.target.value; setAuditAction(v); void loadAudit({ action: v.trim() }); }} /></label>
+          </div>
+          <div className="invoice-list">
+            {!auditLoading && auditRows.length === 0 && <div className="dashboard-empty"><strong>No audit events</strong><span>Recorded clinic activity will appear here.</span></div>}
+            {auditRows.map((row) => (
+              <article className="invoice-row" key={row.id}>
+                <div className="invoice-mark" style={{ fontSize: "0.8rem" }}>{row.outcome === "success" ? "✓" : "!"}</div>
+                <div className="invoice-main">
+                  <h3>{row.action}</h3>
+                  <p style={{ fontSize: "0.8rem", opacity: 0.65 }}>{row.entity_type}{row.actor_user_id ? ` · ${row.actor_user_id.slice(0, 8)}` : " · system"}</p>
+                  <small>{new Date(row.created_at).toLocaleString()}{row.request_id ? ` · ${row.request_id.slice(0, 8)}` : ""}</small>
+                </div>
+                <div className="invoice-actions"><span className={`pipeline-status ${row.outcome === "success" ? "status-paid" : "status-lost"}`}>{row.outcome}</span></div>
+              </article>
+            ))}
+          </div>
+          {auditCursor && <div style={{ padding: "12px 20px" }}><button className="button button-secondary" type="button" disabled={auditLoading} onClick={() => void loadAudit({ cursor: auditCursor, action: auditAction.trim() })}>{auditLoading ? "Loading…" : "Load more"}</button></div>}
+        </section>
+      )}
     </>}
   </div>;
 }

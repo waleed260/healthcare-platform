@@ -101,6 +101,39 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
 
+  type SearchResults = { patients: { id: string; full_name: string; patient_number: string | null; phone: string | null }[]; leads: { id: string; full_name: string; status: string; phone: string | null }[]; invoices: { id: string; invoice_number: string; status: string; patient_name: string }[]; appointments: { id: string; reference: string; starts_at: string; status: string; patient_name: string | null }[] };
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const searchSeq = useRef(0);
+
+  useEffect(() => {
+    const term = searchQuery.trim();
+    if (term.length < 2) { setSearchResults(null); setSearchBusy(false); return; }
+    const seq = ++searchSeq.current;
+    setSearchBusy(true);
+    const timer = setTimeout(() => {
+      void api<SearchResults>(`/api/v1/search?q=${encodeURIComponent(term)}`)
+        .then((data) => { if (seq === searchSeq.current) { setSearchResults(data ?? null); setSearchOpen(true); } })
+        .catch(() => { if (seq === searchSeq.current) setSearchResults(null); })
+        .finally(() => { if (seq === searchSeq.current) setSearchBusy(false); });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    function close(e: MouseEvent) { if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearchOpen(false); }
+    function escape(e: KeyboardEvent) { if (e.key === "Escape") setSearchOpen(false); }
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
+  }, [searchOpen]);
+
+  const searchTotal = searchResults ? searchResults.patients.length + searchResults.leads.length + searchResults.invoices.length + searchResults.appointments.length : 0;
+
   useEffect(() => {
     if (!accountOpen) return;
     function close(e: MouseEvent) { if (accountRef.current && !accountRef.current.contains(e.target as Node)) setAccountOpen(false); }
@@ -165,6 +198,43 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
           <span className="workspace-greeting">{greeting()}, <em>{session?.display_name ?? "team"}.</em></span>
         </div>
         <div className="workspace-top-actions">
+          <div className="workspace-search" ref={searchRef}>
+            <input
+              type="search"
+              className="workspace-search-input"
+              aria-label="Search patients, leads, invoices, and appointments"
+              placeholder="Search patients, leads, invoices…"
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
+              onFocus={() => { if (searchQuery.trim().length >= 2) setSearchOpen(true); }}
+            />
+            {searchOpen && searchQuery.trim().length >= 2 && (
+              <div className="workspace-search-panel" role="listbox" aria-busy={searchBusy}>
+                {searchBusy && !searchResults && <p className="workspace-search-empty">Searching…</p>}
+                {!searchBusy && searchResults && searchTotal === 0 && <p className="workspace-search-empty">No matches found.</p>}
+                {searchResults && searchResults.patients.length > 0 && (
+                  <div className="workspace-search-group"><span className="eyebrow">Patients</span>
+                    {searchResults.patients.map((p) => <Link key={p.id} href={`/patients/${p.id}`} role="option" className="workspace-search-item" onClick={() => setSearchOpen(false)}><strong>{p.full_name}</strong><small>{[p.patient_number, p.phone].filter(Boolean).join(" · ")}</small></Link>)}
+                  </div>
+                )}
+                {searchResults && searchResults.leads.length > 0 && (
+                  <div className="workspace-search-group"><span className="eyebrow">Leads</span>
+                    {searchResults.leads.map((l) => <Link key={l.id} href={`/leads/${l.id}`} role="option" className="workspace-search-item" onClick={() => setSearchOpen(false)}><strong>{l.full_name}</strong><small>{[l.status, l.phone].filter(Boolean).join(" · ")}</small></Link>)}
+                  </div>
+                )}
+                {searchResults && searchResults.invoices.length > 0 && (
+                  <div className="workspace-search-group"><span className="eyebrow">Invoices</span>
+                    {searchResults.invoices.map((inv) => <Link key={inv.id} href={`/billing?invoice=${inv.id}`} role="option" className="workspace-search-item" onClick={() => setSearchOpen(false)}><strong>{inv.invoice_number}</strong><small>{inv.patient_name} · {inv.status}</small></Link>)}
+                  </div>
+                )}
+                {searchResults && searchResults.appointments.length > 0 && (
+                  <div className="workspace-search-group"><span className="eyebrow">Appointments</span>
+                    {searchResults.appointments.map((a) => <Link key={a.id} href="/schedule" role="option" className="workspace-search-item" onClick={() => setSearchOpen(false)}><strong>{a.patient_name ?? a.reference}</strong><small>{a.status} · {new Date(a.starts_at).toLocaleString()}</small></Link>)}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <div ref={accountRef} style={{ position: "relative" }}>
             <button className="workspace-avatar" type="button" aria-label="Open account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((v) => !v)}>{initials}</button>
             {accountOpen && <div className="account-menu" role="menu">

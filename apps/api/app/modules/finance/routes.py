@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.modules.audit.service import record_event
 from app.modules.blueprint_core.routes import _authorized, _write_authorized, invoice_receipt
+from app.modules.finance.aging import summarize_aging
 from app.modules.finance.receipt import render_html, render_pdf
 from app.modules.finance.commissions import commission_minor, provider_revenue
 from app.modules.finance.schemas import CommissionRuleUpdate, ExpenseCreate, ExpenseVoid
@@ -75,6 +76,33 @@ def cashier_summary(request: Request, day: date | None = Query(default=None, ali
     collected = summary["collected_minor"]
     db.commit()
     return {"data": {"date": summary["resolved_day"].isoformat(), "payment_methods": summary["payment_methods"], "collected_minor": collected, "invoices": summary["invoices"], "invoiced_minor": summary["invoiced_minor"], "expenses_minor": spent, "net_minor": None if spent is None else collected - spent}, "meta": {"request_id": request.state.request_id}}
+
+
+@router.get("/outstanding-aging")
+def outstanding_aging(request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
+    """Open invoices grouped by age since issue, with the oldest invoices listed first."""
+    session = _authorized(db, session_token, "billing.read")
+    rows = db.execute(text("""
+        WITH inv AS (
+            SELECT i.id, i.patient_id, i.invoice_number, i.currency, i.status, i.total_minor, i.issued_at,
+                   COALESCE((SELECT sum(pa.amount_minor) FROM payment_allocations pa WHERE pa.clinic_id = i.clinic_id AND pa.invoice_id = i.id), 0) AS paid_minor
+            FROM invoices i
+            WHERE i.clinic_id = :clinic_id AND i.status IN ('unpaid', 'partially_paid')
+        ), aged AS (
+            SELECT inv.*, GREATEST(inv.total_minor - inv.paid_minor, 0) AS outstanding_minor,
+                   GREATEST((now() AT TIME ZONE c.timezone)::date - (inv.issued_at AT TIME ZONE c.timezone)::date, 0) AS age_days
+            FROM inv JOIN clinics c ON c.id = :clinic_id
+        )
+        SELECT a.id, a.invoice_number, a.patient_id, p.full_name AS patient_name, p.patient_number, a.currency, a.status,
+               a.total_minor, a.paid_minor, a.outstanding_minor, a.age_days, a.issued_at
+        FROM aged a JOIN patients p ON p.clinic_id = :clinic_id AND p.id = a.patient_id
+        WHERE a.outstanding_minor > 0
+        ORDER BY a.age_days DESC, a.issued_at ASC, a.id
+    """), {"clinic_id": session["clinic_id"]}).mappings().all()
+    invoice_rows = [dict(row) for row in rows]
+    summary = summarize_aging(invoice_rows)
+    db.commit()
+    return {"data": {**summary, "invoices": invoice_rows[:100]}, "meta": {"request_id": request.state.request_id}}
 
 
 @router.get("/expenses")

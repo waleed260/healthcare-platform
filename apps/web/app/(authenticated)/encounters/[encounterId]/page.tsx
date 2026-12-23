@@ -67,6 +67,8 @@ type Encounter = {
   emergency_contact_relation: string | null;
 };
 
+type EncounterPrescription = { id: string; medication_name: string; dosage: string | null; frequency: string | null; duration: string | null; instructions: string | null; status: string; version: number; prescribed_at: string };
+
 /* ── Helpers ───────────────────────────────────────────────────────── */
 // Clinic-entered doctor names sometimes already include the honorific; avoid "Dr. Dr. X".
 const docName = (name: string) => `Dr. ${name.replace(/^\s*dr\.?\s*/i, "")}`;
@@ -112,8 +114,8 @@ function toLocalDatetime(iso: string | null): string {
   } catch { return ""; }
 }
 
-type Tab = "arrival" | "patient" | "assessment" | "treatment" | "medications" | "discharge" | "summary";
-const TABS: Tab[] = ["arrival", "patient", "assessment", "treatment", "medications", "discharge", "summary"];
+type Tab = "arrival" | "patient" | "assessment" | "treatment" | "medications" | "prescriptions" | "discharge" | "summary";
+const TABS: Tab[] = ["arrival", "patient", "assessment", "treatment", "medications", "prescriptions", "discharge", "summary"];
 
 const AMENDABLE_FIELDS = [
   { value: "chief_complaint", label: "Chief Complaint" },
@@ -143,6 +145,14 @@ export default function EncounterDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<Tab>("arrival");
+  const [encounterRx, setEncounterRx] = useState<EncounterPrescription[]>([]);
+  const [rxLoaded, setRxLoaded] = useState(false);
+  const [rxMed, setRxMed] = useState("");
+  const [rxDosage, setRxDosage] = useState("");
+  const [rxFrequency, setRxFrequency] = useState("");
+  const [rxDuration, setRxDuration] = useState("");
+  const [rxInstructions, setRxInstructions] = useState("");
+  const [rxBusy, setRxBusy] = useState(false);
 
   // Assessment
   const [complaint, setComplaint] = useState("");
@@ -299,6 +309,18 @@ export default function EncounterDetailPage() {
       .catch(() => {})
       .finally(() => setInvoiceLoading(false));
   }, [encounterId]);
+
+  const loadEncounterRx = useCallback(async () => {
+    try {
+      const rows = await api<EncounterPrescription[]>(`/api/v1/encounters/${encounterId}/prescriptions`);
+      setEncounterRx(rows ?? []);
+      setRxLoaded(true);
+    } catch (reason) { toast.error(errorMessage(reason, "Prescriptions could not be loaded.")); }
+  }, [encounterId, toast]);
+
+  useEffect(() => {
+    if (tab === "prescriptions" && !rxLoaded) void loadEncounterRx();
+  }, [tab, rxLoaded, loadEncounterRx]);
 
   async function generateInvoice() {
     if (!enc) return;
@@ -542,7 +564,7 @@ export default function EncounterDetailPage() {
   const readonly = enc.status === "discharged" || enc.status === "finalized";
   const isDraft = enc.status === "draft";
   const lockedTabs: Set<Tab> = isDraft
-    ? new Set<Tab>(["assessment", "treatment", "medications", "discharge", "summary"])
+    ? new Set<Tab>(["assessment", "treatment", "medications", "prescriptions", "discharge", "summary"])
     : new Set<Tab>();
   const visibleTab: Tab = lockedTabs.has(tab) ? "arrival" : tab;
   const arrivalLocked = !isDraft && !readonly;
@@ -553,6 +575,29 @@ export default function EncounterDetailPage() {
   const hasFindings = Boolean(enc.chief_complaint || enc.history_present_illness || enc.diagnosis || enc.examination_findings || enc.clinical_assessment || enc.pain_score != null || enc.investigations || enc.investigation_results);
   const hasTreatment = (enc.medications?.length ?? 0) > 0 || (enc.administered_treatments?.length ?? 0) > 0 || (enc.administered_procedures?.length ?? 0) > 0 || Boolean(enc.treatment_plan || enc.treatment_response || enc.adverse_reactions);
   const hasDischargeInfo = Boolean(enc.discharge_condition || enc.discharge_outcome || enc.discharge_datetime);
+
+  async function addEncounterRx() {
+    if (!enc || !rxMed.trim()) return;
+    setRxBusy(true);
+    try {
+      await api(`/api/v1/patients/${enc.patient_id}/prescriptions`, {
+        method: "POST",
+        headers: writeHeaders(),
+        body: JSON.stringify({
+          medication_name: rxMed.trim(),
+          encounter_id: encounterId,
+          dosage: rxDosage.trim() || null,
+          frequency: rxFrequency.trim() || null,
+          duration: rxDuration.trim() || null,
+          instructions: rxInstructions.trim() || null,
+        }),
+      });
+      setRxMed(""); setRxDosage(""); setRxFrequency(""); setRxDuration(""); setRxInstructions("");
+      toast.success("Prescription recorded.");
+      await loadEncounterRx();
+    } catch (reason) { toast.error(errorMessage(reason, "Prescription could not be saved.")); }
+    finally { setRxBusy(false); }
+  }
 
   /* ── Render ───────────────────────────────────────────────────── */
   return (
@@ -940,6 +985,63 @@ export default function EncounterDetailPage() {
                 {!readonly && <button className="ghost-button enc-detail-remove-btn" type="button" onClick={() => removeMed(idx)}>Remove</button>}
               </div>
             ))}
+          </div>
+        )}
+
+        {/* ── Prescriptions linked to this encounter ─────────────── */}
+        {visibleTab === "prescriptions" && (
+          <div className="enc-section surface-card">
+            <div className="surface-card-heading">
+              <div><p className="eyebrow">PRESCRIPTIONS</p><h2>Prescriptions ({encounterRx.length})</h2></div>
+            </div>
+            {!readonly && (
+              <div className="form-grid enc-detail-grid-2col">
+                <label>Medication<span className="enc-d-required"> *</span>
+                  <input value={rxMed} onChange={(e) => setRxMed(e.target.value)} maxLength={200} placeholder="Amoxicillin" disabled={rxBusy} />
+                </label>
+                <label>Dosage
+                  <input value={rxDosage} onChange={(e) => setRxDosage(e.target.value)} maxLength={200} placeholder="500 mg" disabled={rxBusy} />
+                </label>
+                <label>Frequency
+                  <input value={rxFrequency} onChange={(e) => setRxFrequency(e.target.value)} maxLength={200} placeholder="Twice daily" disabled={rxBusy} />
+                </label>
+                <label>Duration
+                  <input value={rxDuration} onChange={(e) => setRxDuration(e.target.value)} maxLength={200} placeholder="7 days" disabled={rxBusy} />
+                </label>
+              </div>
+            )}
+            {!readonly && (
+              <>
+                <div className="form-grid enc-detail-grid-1col-mt">
+                  <label>Instructions
+                    <textarea value={rxInstructions} onChange={(e) => setRxInstructions(e.target.value)} maxLength={2000} rows={2} disabled={rxBusy} className="enc-detail-textarea" placeholder="Take after meals" />
+                  </label>
+                </div>
+                <div className="header-actions">
+                  <button className="button button-primary" type="button" disabled={rxBusy || !rxMed.trim()} onClick={() => void addEncounterRx()}>{rxBusy ? "Saving..." : "Record prescription"}</button>
+                </div>
+              </>
+            )}
+            {!rxLoaded ? (
+              <div className="dashboard-empty" role="status"><strong>Loading prescriptions…</strong></div>
+            ) : encounterRx.length === 0 ? (
+              <div className="dashboard-empty"><strong>No prescriptions</strong><span>Prescriptions recorded for this encounter appear here.</span></div>
+            ) : (
+              <div className="prescription-list">
+                {encounterRx.map((rx) => (
+                  <div className="prescription-row" key={rx.id}>
+                    <div>
+                      <strong>{rx.medication_name}</strong>
+                      <small>{[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(" · ") || "No dosage details"}{rx.instructions ? ` · ${rx.instructions}` : ""}</small>
+                    </div>
+                    <div>
+                      <span className={`pipeline-status status-${rx.status === "active" ? "contacted" : "paid"}`}>{typeLabel(rx.status)}</span>
+                      <small>{fmtDate(rx.prescribed_at)}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
