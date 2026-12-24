@@ -247,13 +247,15 @@ export default function EncountersPage() {
         <div><span className="eyebrow">TOTAL</span><strong>{encounters.length}</strong></div>
       </div>
 
-      <div className="pipeline-toolbar">
+      <div className="pipeline-toolbar enc-toolbar">
         <div className="pipeline-tabs" role="tablist">
           {filterTabs.map((s) => (
             <button key={s} className={filter === s ? "active" : ""} onClick={() => setFilter(s)}>{statusLabel(s)}</button>
           ))}
         </div>
-        <input type="search" className="enc-search" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search patient, doctor, complaint…" />
+        <div className="enc-search-wrap">
+          <input type="search" className="enc-search" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search patient, doctor, complaint…" aria-label="Search encounters" />
+        </div>
       </div>
 
       {showForm && (
