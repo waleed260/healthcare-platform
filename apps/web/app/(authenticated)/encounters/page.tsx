@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiPage, errorMessage, writeHeaders } from "../_lib/client";
 import { useToast } from "../_lib/toast";
 import { useConfirm } from "../_lib/confirm";
@@ -57,6 +57,10 @@ export default function EncountersPage() {
   const [apptBranchId, setApptBranchId] = useState<string | null>(null);
   const [showAddPatient, setShowAddPatient] = useState(false);
   const [lastEncounter, setLastEncounter] = useState<Encounter | null>(null);
+  const [suggestions, setSuggestions] = useState<{ label: string; kind: "patient" | "doctor" }[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
 
   const startHandled = useRef(false);
   useEffect(() => {
@@ -126,6 +130,67 @@ export default function EncountersPage() {
       })
       .catch(() => setLastEncounter(null));
   }, [selectedPatient, doctors, appointmentId, selectedDoctor, encType]);
+
+  useEffect(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) { setSuggestions([]); setShowSuggestions(false); return; }
+    const seen = new Set<string>();
+    const local: { label: string; kind: "patient" | "doctor" }[] = [];
+    const add = (label: string, kind: "patient" | "doctor") => {
+      const key = label.toLowerCase();
+      if (!label || seen.has(key) || !key.startsWith(q)) return;
+      seen.add(key);
+      local.push({ label, kind });
+    };
+    for (const e of encounters) {
+      add(e.patient_name, "patient");
+      add(e.doctor_name, "doctor");
+    }
+    setSuggestions(local.slice(0, 8));
+    if (q.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api<Patient[]>(`/api/v1/patients?search=${encodeURIComponent(searchQuery.trim())}&limit=8`)
+        .then((rows) => {
+          if (cancelled) return;
+          for (const p of rows ?? []) add(p.full_name, "patient");
+          setSuggestions(local.slice(0, 8));
+        })
+        .catch(() => {});
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [searchQuery, encounters]);
+
+  useEffect(() => {
+    if (!showSuggestions) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target as Node)) setShowSuggestions(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [showSuggestions]);
+
+  function pickSuggestion(s: { label: string; kind: "patient" | "doctor" }) {
+    setSearchQuery(s.label);
+    setShowSuggestions(false);
+    setActiveSuggestion(-1);
+  }
+
+  function onSearchKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (!showSuggestions || suggestions.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveSuggestion((i) => (i + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveSuggestion((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+    } else if (event.key === "Enter") {
+      if (activeSuggestion >= 0) { event.preventDefault(); pickSuggestion(suggestions[activeSuggestion]); }
+    } else if (event.key === "Escape") {
+      setShowSuggestions(false);
+      setActiveSuggestion(-1);
+    }
+  }
 
   async function searchPatients(q: string) {
     setPatientSearch(q);
@@ -253,8 +318,41 @@ export default function EncountersPage() {
             <button key={s} className={filter === s ? "active" : ""} onClick={() => setFilter(s)}>{statusLabel(s)}</button>
           ))}
         </div>
-        <div className="enc-search-wrap">
-          <input type="search" className="enc-search" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search patient, doctor, complaint…" aria-label="Search encounters" />
+        <div className="enc-search-wrap" ref={searchBoxRef}>
+          <input
+            type="search"
+            className="enc-search"
+            value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setShowSuggestions(true); setActiveSuggestion(-1); }}
+            onFocus={() => setShowSuggestions(true)}
+            onKeyDown={onSearchKeyDown}
+            placeholder="Search patient, doctor, complaint…"
+            aria-label="Search encounters"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showSuggestions && suggestions.length > 0}
+            aria-controls="enc-search-suggestions"
+            aria-activedescendant={activeSuggestion >= 0 ? `enc-suggestion-${activeSuggestion}` : undefined}
+          />
+          {showSuggestions && suggestions.length > 0 && (
+            <div className="enc-suggestions" id="enc-search-suggestions" role="listbox">
+              {suggestions.map((s, index) => (
+                <button
+                  key={`${s.kind}-${s.label}`}
+                  id={`enc-suggestion-${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeSuggestion}
+                  className={index === activeSuggestion ? "is-active" : ""}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pickSuggestion(s)}
+                >
+                  <span className="enc-suggestion-label">{s.label}</span>
+                  <span className="enc-suggestion-kind">{s.kind === "patient" ? "Patient" : "Doctor"}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
