@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Cookie, Depends, Header, Request, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 

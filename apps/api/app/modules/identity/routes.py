@@ -10,7 +10,7 @@ from app.core.config import get_settings
 from app.db.tenant import set_tenant_context
 from app.modules.audit.service import record_event
 from app.db.session import get_db
-from app.modules.identity.schemas import InvitationConsumeRequest, InvitationCreateRequest, LoginRequest, ManualResetConsumeRequest, MfaEnrollResponse, MfaRecoveryRequest, MfaVerifyRequest, SessionRevokeRequest
+from app.modules.identity.schemas import InvitationConsumeRequest, LoginRequest, ManualResetConsumeRequest, MfaEnrollResponse, MfaRecoveryRequest, MfaVerifyRequest, SessionRevokeRequest
 from app.modules.identity.service import (
     AuthenticationError,
     PasswordPolicyError,
@@ -22,7 +22,6 @@ from app.modules.identity.service import (
     complete_mfa,
     consume_manual_reset,
     consume_staff_invitation,
-    create_staff_invitation,
     get_session,
     recover_mfa,
     revoke_session,

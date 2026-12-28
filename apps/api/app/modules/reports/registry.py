@@ -10,10 +10,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from app.modules.reports.schemas import ReportConfig
 
 
 @dataclass(frozen=True)
@@ -162,7 +166,7 @@ def _resolve_range(preset: str, start: date | None, end: date | None) -> tuple[d
     return datetime.now(timezone.utc) - timedelta(days=_PRESETS[preset]), None
 
 
-def run_report(db: Session, clinic_id: UUID, config: "ReportConfigLike") -> dict:
+def run_report(db: Session, clinic_id: UUID, config: ReportConfig) -> dict:
     """Execute a validated report config and return {columns, rows}. Assumes the caller
     already set tenant context and validated the config against the registry."""
     src = SOURCES[config.source]

@@ -11,7 +11,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.db.tenant import set_tenant_context
 from app.modules.appointments.rate_limit import consume_public_management_limit
 from app.modules.audit.service import record_event
 from app.modules.files.storage import read_private_object, read_public_object

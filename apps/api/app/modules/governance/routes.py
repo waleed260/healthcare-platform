@@ -327,7 +327,7 @@ def privacy_request_create(patient_id: UUID, payload: PrivacyRequestCreate, requ
             VALUES (:clinic_id, :patient_id, :request_type, :reason, :user_id)
             RETURNING id, patient_id, request_type, status, requested_at, identity_verified_at
         """), {"clinic_id": session["clinic_id"], "patient_id": patient_id, "request_type": payload.request_type, "reason": payload.reason, "user_id": session["user_id"]}).mappings().one()
-    except IntegrityError as exc:
+    except IntegrityError:
         db.rollback()
         raise _error("NOT_FOUND", "Patient not found.", status.HTTP_404_NOT_FOUND)
     record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="privacy_request.create", entity_type="privacy_request", entity_id=row["id"], outcome="success", request_id=UUID(request.state.request_id), metadata={"request_type": payload.request_type})

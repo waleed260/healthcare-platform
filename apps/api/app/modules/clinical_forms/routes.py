@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.audit.service import record_event
-from app.modules.authorization.service import ForbiddenError, require_permission
 from app.modules.clinical.routes import _authorized, _write_authorized
 from app.modules.clinical_forms.schemas import FormResponseCreate, FormResponseSubmit, FormResponseUpdate, FormTemplateCreate, FormTemplateStatus, validate_answers
 from app.modules.crm.routes import _require_patient

@@ -13,7 +13,7 @@ from app.modules.audit.service import record_event
 from app.modules.authorization.service import ForbiddenError, require_permission
 from app.modules.identity.routes import _error, _session_or_401, _validate_origin
 from app.modules.identity.service import SessionError, verify_csrf
-from app.modules.inventory.schemas import PurchaseOrderCreate, PurchaseOrderReceive, PurchaseOrderUpdate
+from app.modules.inventory.schemas import PurchaseOrderCreate, PurchaseOrderReceive
 
 router = APIRouter(prefix="/api/v1/purchases", tags=["purchases"])
 

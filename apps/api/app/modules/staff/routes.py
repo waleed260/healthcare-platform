@@ -90,7 +90,7 @@ def role_list(request: Request, cursor: str | None = Query(default=None, max_len
 
 @router.get("/permissions")
 def permission_list(request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
-    session = _authorized(db, session_token, "staff.read")
+    _authorized(db, session_token, "staff.read")
     rows = db.execute(text("SELECT code, description FROM permissions WHERE code NOT LIKE 'admin.%' ORDER BY code")).mappings().all()
     db.commit()
     return {"data": [dict(row) for row in rows], "meta": {"request_id": request.state.request_id}}

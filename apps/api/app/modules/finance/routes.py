@@ -44,7 +44,7 @@ def cashier_summary(request: Request, day: date | None = Query(default=None, ali
     session = _authorized(db, session_token, "billing.read")
     params = {"clinic_id": session["clinic_id"], "day": day}
     tz_day = "(now() AT TIME ZONE c.timezone)::date"
-    summary = db.execute(text(f"""
+    summary = db.execute(text("""
         WITH resolved AS (
             SELECT COALESCE(:day, (now() AT TIME ZONE timezone)::date) AS day FROM clinics WHERE id = :clinic_id
         ), methods AS (

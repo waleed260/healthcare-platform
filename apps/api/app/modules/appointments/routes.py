@@ -7,7 +7,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from cachetools import TTLCache
-from fastapi import APIRouter, Cookie, Header, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Cookie, Header, HTTPException, Query, Request, status
 from fastapi import Depends
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError

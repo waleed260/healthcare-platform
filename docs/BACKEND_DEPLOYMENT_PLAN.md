@@ -1,14 +1,21 @@
 # Backend Full Deployment Plan (no card)
 
-Status (2026-12-21): **Steps A and B done; Step C blocked on a host account login** — user asked
+Status (2026-12-29): **Steps A and B done; Step C blocked on a host account login** — user asked
 to complete the backend plan/code first and deploy at the end, and **no payment card** may be
-added.
+added. Neon staging DB is now at `0112_search_trgm_indexes` (same as code head). User chose to
+deploy as **staging first** (`STORAGE_BACKEND=local`); Supabase storage, Sentry and
+`COOKIE_DOMAIN` stay as production blockers for later. Website tab stays allowlisted to
+`vkdeku20@gmail.com` (`WEBSITE_ACCESS_EMAILS`). Vercel URL
+`https://web-eight-flax-pmiw08soee.vercel.app` answered HTTP 200 on 2026-12-29 and matches
+the staging origins in `.env.deploy.local`.
 
 ## 1. Backend readiness (verified)
 
 | Check | Result | Evidence |
 |---|---|---|
-| Backend test suite against local Postgres | **PASS** — 505 passed, 10 skipped | `.venv/bin/python -m pytest -q` with `.env` loaded; skips need a `healthcare_test*` DB name |
+| Backend test suite against local Postgres | **PASS** — 510 passed, 10 skipped | `.venv/bin/python -m pytest -q` with `.env` loaded; skips need a `healthcare_test*` DB name |
+| Multi-process session revocation tests (`test_session_revocation.py`) | **PASS** — 10 passed | run with `TEST_ADMIN_DATABASE_URL`/`TEST_DATABASE_URL` pointing at the local `healthcare_test` DB (migrated to head) and `APP_ENV=test` |
+| Ruff F/E9 (real errors) | **PASS** — 0 findings | `.venv/bin/python -m ruff check --select F,E9 app` |
 | Runtime starts and health checks answer | **PASS** — `/health/ready` 200 `{"status":"ready"}`, `/health/live` 200, `/openapi.json` 200 | local uvicorn on :8011 against local Postgres |
 | RLS contract | **PASS** — 113 forced tables + policies | `alembic upgrade head --sql` → `infra/check_rls_contract.py` |
 | OpenAPI / TS contract drift | **PASS** — no diff | `python3 packages/contracts/generate_types.py` |
@@ -161,6 +168,6 @@ add variables from Step B (leave `PORT` unset so Railway injects it).
   `APP_ENV=production`, Supabase storage, Sentry DSN, and HTTPS origins.
 - Free hosts sleep on idle; first request after sleep is slow. HF Spaces wake on any HTTP
   request; blitz.cloud free only wakes on a browser visit (bad for Vercel proxy calls).
-- Multi-process session-revocation test is skipped locally unless run against a
-  `healthcare_test*` database; this is a test-environment gap, not a code failure.
+- Multi-process session-revocation tests skip on the default `healthcare` DB; they pass
+  (10/10) against a `healthcare_test*` DB. This is a test-environment switch, not a code failure.
 - No card is added at any step. No account was created for this plan yet.
