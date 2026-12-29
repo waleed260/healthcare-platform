@@ -42,7 +42,11 @@ def submit_access_request(payload: AccessRequestCreate, request: Request, db: Se
     clinic_id = resolve_clinic_id(db, payload.clinic_slug)
     if clinic_id is not None:
         set_tenant_context(db, clinic_id)
-        if not consume_public_management_limit(db, clinic_id=clinic_id, reference="public-access-request", ip_address=ip_address, maximum=5):
+        allowed = consume_public_management_limit(db, clinic_id=clinic_id, reference="public-access-request", ip_address=ip_address, maximum=5)
+        # Persist the bucket increment now so duplicate/validation failures still count.
+        db.commit()
+        set_tenant_context(db, clinic_id)
+        if not allowed:
             raise _error("RATE_LIMITED", "Too many requests. Please try again later.", status.HTTP_429_TOO_MANY_REQUESTS)
         store_access_request(db, clinic_id, email=payload.email, display_name=payload.display_name,
                              requested_role=payload.requested_role, reason=payload.reason)

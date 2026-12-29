@@ -45,7 +45,9 @@ _CONFLICT_CODES = {"EMAIL_TAKEN", "ALREADY_ONBOARDED", "INVITATION_PENDING"}
 @public_router.post("", status_code=status.HTTP_202_ACCEPTED)
 def submit(payload: SignupRequestCreate, request: Request, db: Session = Depends(get_db)) -> dict:
     ip_address = request.client.host if request.client else "unknown"
-    if not consume_public_management_limit(db, clinic_id="platform-signup", reference="signup", ip_address=ip_address, maximum=5):
+    allowed = consume_public_management_limit(db, clinic_id="platform-signup", reference="signup", ip_address=ip_address, maximum=5)
+    db.commit()  # persist the bucket increment even when the request is rejected
+    if not allowed:
         raise _error("RATE_LIMITED", "Too many requests. Please try again later.", status.HTTP_429_TOO_MANY_REQUESTS)
     reference = submit_signup_request(
         db, clinic_name=payload.clinic_name, owner_name=payload.owner_name, email=payload.email,

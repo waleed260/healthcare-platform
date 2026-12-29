@@ -587,7 +587,10 @@ def queue_check_in(payload: QueueCheckIn, request: Request, db: Session = Depend
         validate_transition(row["status"], "arrived")
     except ValueError as exc:
         raise _error("INVALID_TRANSITION", "This appointment cannot be checked in.", status.HTTP_400_BAD_REQUEST) from exc
-    db.execute(text("UPDATE appointments SET status = 'waiting', status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id"), {"clinic_id": session["clinic_id"], "id": payload.appointment_id})
+    moved = db.execute(text("UPDATE appointments SET status = 'waiting', status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND status = :from_status RETURNING id"), {"clinic_id": session["clinic_id"], "id": payload.appointment_id, "from_status": row["status"]}).scalar_one_or_none()
+    if moved is None:
+        db.rollback()
+        raise _error("VERSION_CONFLICT", "The appointment changed before check-in.", status.HTTP_409_CONFLICT)
     db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id) VALUES (:clinic_id, :appointment_id, :from_status, 'arrived', :actor), (:clinic_id, :appointment_id, 'arrived', 'waiting', :actor)"), {"clinic_id": session["clinic_id"], "appointment_id": payload.appointment_id, "from_status": row["status"], "actor": session["user_id"]})
     queue = db.execute(text("INSERT INTO queue_entries (clinic_id, appointment_id) VALUES (:clinic_id, :appointment_id) RETURNING id, status, checked_in_at"), {"clinic_id": session["clinic_id"], "appointment_id": payload.appointment_id}).mappings().one()
     record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="queue.check_in", entity_type="queue_entry", entity_id=queue["id"], outcome="success", request_id=UUID(request.state.request_id))
@@ -616,7 +619,10 @@ def queue_start(queue_id: str, payload: QueueCommand, request: Request, db: Sess
         WHERE clinic_id = :clinic_id AND id = :id
         RETURNING id, status, started_at, version
     """), {"clinic_id": session["clinic_id"], "id": queue_id}).mappings().one()
-    db.execute(text("UPDATE appointments SET status = 'in_consultation', status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :appointment_id"), {"clinic_id": session["clinic_id"], "appointment_id": queue["appointment_id"]})
+    moved = db.execute(text("UPDATE appointments SET status = 'in_consultation', status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :appointment_id AND status = 'waiting' RETURNING id"), {"clinic_id": session["clinic_id"], "appointment_id": queue["appointment_id"]}).scalar_one_or_none()
+    if moved is None:
+        db.rollback()
+        raise _error("VERSION_CONFLICT", "The appointment changed before starting consultation.", status.HTTP_409_CONFLICT)
     db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id) VALUES (:clinic_id, :appointment_id, 'waiting', 'in_consultation', :actor)"), {"clinic_id": session["clinic_id"], "appointment_id": queue["appointment_id"], "actor": session["user_id"]})
     record_event(db, clinic_id=session["clinic_id"], actor_user_id=session["user_id"], action="queue.start", entity_type="queue_entry", entity_id=queue["id"], outcome="success", request_id=UUID(request.state.request_id))
     db.commit()

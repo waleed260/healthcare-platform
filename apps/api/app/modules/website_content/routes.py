@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.db.tenant import set_tenant_context
 from app.modules.appointments.rate_limit import consume_public_management_limit
 from app.modules.audit.service import record_event
 from app.modules.files.storage import read_private_object, read_public_object
@@ -129,8 +130,11 @@ def _submit_public_form(clinic_id: UUID, form_id: UUID, payload: FormSubmission,
     form = db.execute(text("SELECT id, name, fields, action, specialty_id, branch_id, notify_user_ids, success_message FROM website_forms WHERE clinic_id = :c AND id = :id AND status = 'active'"), {"c": clinic_id, "id": form_id}).mappings().one_or_none()
     if form is None:
         raise _error("NOT_FOUND", "Form not found.", status.HTTP_404_NOT_FOUND)
-    if not consume_public_management_limit(db, clinic_id=clinic_id, reference="website-form", ip_address=request.client.host if request.client else "unknown", maximum=10):
-        db.rollback()
+    allowed = consume_public_management_limit(db, clinic_id=clinic_id, reference="website-form", ip_address=request.client.host if request.client else "unknown", maximum=10)
+    # Persist the bucket increment now so validation failures still count.
+    db.commit()
+    set_tenant_context(db, clinic_id)
+    if not allowed:
         raise _error("RATE_LIMITED", "Too many form submissions. Try again shortly.", status.HTTP_429_TOO_MANY_REQUESTS)
     try:
         cleaned = validate_answers(form["fields"], payload.answers)

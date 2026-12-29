@@ -42,8 +42,11 @@ def _capture_public_lead(clinic_id: UUID | None, payload: WebsiteLeadCreate, req
     if not idempotency_key or not idempotency_key.strip() or len(idempotency_key.strip()) > 128:
         raise _error("INVALID_INPUT", "An Idempotency-Key header is required.", status.HTTP_400_BAD_REQUEST)
     ip_address = request.client.host if request.client else "unknown"
-    if not consume_public_management_limit(db, clinic_id=clinic_id, reference="website-lead", ip_address=ip_address, maximum=10):
-        db.rollback()
+    allowed = consume_public_management_limit(db, clinic_id=clinic_id, reference="website-lead", ip_address=ip_address, maximum=10)
+    # Persist the bucket increment now so validation failures still count.
+    db.commit()
+    set_tenant_context(db, clinic_id)
+    if not allowed:
         raise _error("RATE_LIMITED", "Too many form submissions. Try again shortly.", status.HTTP_429_TOO_MANY_REQUESTS)
     specialty_id = payload.specialty_id
     if specialty_id is not None:

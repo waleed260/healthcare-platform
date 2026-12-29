@@ -187,7 +187,10 @@ def public_management_cancel(reference: str, payload: PublicCancelRequest, reque
         validate_transition(appointment["status"], "cancelled")
     except ValueError as exc:
         raise _error("INVALID_TRANSITION", "This appointment cannot be cancelled.", status.HTTP_400_BAD_REQUEST) from exc
-    db.execute(text("UPDATE appointments SET status = 'cancelled', blocks_time = false, cancellation_reason = :reason, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id"), {"clinic_id": clinic_id, "id": appointment["id"], "reason": payload.reason})
+    cancelled = db.execute(text("UPDATE appointments SET status = 'cancelled', blocks_time = false, cancellation_reason = :reason, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND status = :from_status RETURNING id"), {"clinic_id": clinic_id, "id": appointment["id"], "reason": payload.reason, "from_status": appointment["status"]}).scalar_one_or_none()
+    if cancelled is None:
+        db.rollback()
+        raise _error("VERSION_CONFLICT", "The appointment changed before cancellation.", status.HTTP_409_CONFLICT)
     db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": clinic_id, "id": appointment["id"]})
     db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, reason) VALUES (:clinic_id, :id, :from_status, 'cancelled', :reason)"), {"clinic_id": clinic_id, "id": appointment["id"], "from_status": appointment["status"], "reason": payload.reason})
     db.execute(text("UPDATE booking_management_tokens SET revoked_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id"), {"clinic_id": clinic_id, "id": appointment["id"]})
@@ -376,7 +379,10 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
         raise _error("INVALID_TRANSITION", "Start and complete consultations from the queue so the queue and encounter stay in sync.", status.HTTP_400_BAD_REQUEST)
     blocks_time = payload.to_status not in {"cancelled", "rescheduled", "no_show"}
     reason = ": ".join(value for value in (payload.reason_code, payload.note) if value)
-    updated = db.execute(text("UPDATE appointments SET status = :status, blocks_time = :blocks_time, cancellation_reason = :reason, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id RETURNING id, status, version, status_changed_at"), {"clinic_id": session["clinic_id"], "id": appointment_id, "status": payload.to_status, "blocks_time": blocks_time, "reason": reason or None}).mappings().one()
+    updated = db.execute(text("UPDATE appointments SET status = :status, blocks_time = :blocks_time, cancellation_reason = :reason, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND status = :from_status RETURNING id, status, version, status_changed_at"), {"clinic_id": session["clinic_id"], "id": appointment_id, "status": payload.to_status, "blocks_time": blocks_time, "reason": reason or None, "from_status": row["status"]}).mappings().one_or_none()
+    if updated is None:
+        db.rollback()
+        raise _error("VERSION_CONFLICT", "The appointment changed before this command.", status.HTTP_409_CONFLICT)
     if payload.to_status in {"cancelled", "rescheduled", "no_show"} or (row["status"] == "waiting" and payload.to_status == "confirmed"):
         db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": session["clinic_id"], "id": appointment_id})
     db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id, reason) VALUES (:clinic_id, :id, :from_status, :to_status, :actor, :reason)"), {"clinic_id": session["clinic_id"], "id": appointment_id, "from_status": row["status"], "to_status": payload.to_status, "actor": session["user_id"], "reason": reason or None})
@@ -456,7 +462,7 @@ def appointment_reschedule(appointment_id: UUID, payload: AppointmentRescheduleR
     _validate_commit_time(db=db, clinic_id=session["clinic_id"], branch_id=old["branch_id"], doctor_id=old["doctor_id"], service_id=old["service_id"], branch_timezone=branch["timezone"], starts_at=starts_at, ends_at=ends_at, occupancy_start=occupancy_start, occupancy_end=occupancy_end, exclude_appointment_id=appointment_id)
     # Make the superseded row non-blocking before the replacement insert. Both
     # changes remain in one transaction, so a failed insert rolls this back.
-    transitioned = db.execute(text("UPDATE appointments SET status = 'rescheduled', blocks_time = false, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND version = :expected_version RETURNING id"), {"clinic_id": session["clinic_id"], "id": appointment_id, "expected_version": payload.expected_version}).scalar_one_or_none()
+    transitioned = db.execute(text("UPDATE appointments SET status = 'rescheduled', blocks_time = false, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND status = :from_status AND version = :expected_version RETURNING id"), {"clinic_id": session["clinic_id"], "id": appointment_id, "expected_version": payload.expected_version, "from_status": old["status"]}).scalar_one_or_none()
     if transitioned is None:
         db.rollback()
         raise _error("VERSION_CONFLICT", "The appointment changed before rescheduling.", status.HTTP_409_CONFLICT)
@@ -866,8 +872,11 @@ def create_public_booking(payload: PublicBookingRequest, request: Request, db: S
             raise _error("IDEMPOTENCY_MISMATCH", "This idempotency key was already used with different data.", status.HTTP_409_CONFLICT)
         db.commit()
         return {"data": {"reference": existing["reference"], "status": existing["status"]}, "meta": {"request_id": request.state.request_id}}
-    if not consume_public_management_limit(db, clinic_id=clinic_id, reference="public-booking", ip_address=request.client.host if request.client else "unknown", maximum=10):
-        db.commit()  # keep the bucket increment
+    allowed = consume_public_management_limit(db, clinic_id=clinic_id, reference="public-booking", ip_address=request.client.host if request.client else "unknown", maximum=10)
+    # Persist the bucket increment now so rejected or rolled-back attempts still count.
+    db.commit()
+    set_tenant_context(db, clinic_id)
+    if not allowed:
         raise _error("RATE_LIMITED", "Too many booking attempts. Please try again in a minute.", status.HTTP_429_TOO_MANY_REQUESTS)
     service = db.execute(text("""
         SELECT s.id, s.duration_minutes, s.buffer_before_minutes, s.buffer_after_minutes
