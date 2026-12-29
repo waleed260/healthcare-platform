@@ -513,6 +513,7 @@ def appointment_reschedule(appointment_id: UUID, payload: AppointmentRescheduleR
             if transitioned is None:
                 db.rollback()
                 raise _error("VERSION_CONFLICT", "The appointment changed before rescheduling.", status.HTTP_409_CONFLICT)
+            db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": session["clinic_id"], "id": item["id"]})
             try:
                 replacement = db.execute(text("""
                     INSERT INTO appointments (clinic_id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, occupancy_start, occupancy_end, status, blocks_time, source, reference, idempotency_key, idempotency_body_hash, policy_snapshot, supersedes_appointment_id, status_changed_at, series_id, recurrence_rule)
@@ -543,6 +544,7 @@ def appointment_reschedule(appointment_id: UUID, payload: AppointmentRescheduleR
     if transitioned is None:
         db.rollback()
         raise _error("VERSION_CONFLICT", "The appointment changed before rescheduling.", status.HTTP_409_CONFLICT)
+    db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": session["clinic_id"], "id": appointment_id})
     try:
         replacement = db.execute(text("""
             INSERT INTO appointments (clinic_id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, occupancy_start, occupancy_end, status, blocks_time, source, reference, idempotency_key, idempotency_body_hash, policy_snapshot, supersedes_appointment_id, status_changed_at)
