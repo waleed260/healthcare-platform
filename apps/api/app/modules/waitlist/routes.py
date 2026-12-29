@@ -96,7 +96,17 @@ def waitlist_create(payload: WaitlistCreate, request: Request, db: Session = Dep
 
 @router.patch("/{entry_id}")
 def waitlist_update(entry_id: UUID, payload: WaitlistUpdate, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> dict:
-    session = _staff_authorized(db, session_token, "appointment.manage")
+    session = _session_or_401(db, session_token)
+    if session["clinic_id"] is None:
+        raise _error("FORBIDDEN", "A clinic context is required.", status.HTTP_403_FORBIDDEN)
+    set_tenant_context(db, session["clinic_id"], session["user_id"])
+    entry_branch = db.execute(text("SELECT branch_id FROM waitlist_entries WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL"), {"clinic_id": session["clinic_id"], "id": entry_id}).scalar_one_or_none()
+    if entry_branch is None:
+        raise _error("NOT_FOUND", "Waitlist entry not found.", status.HTTP_404_NOT_FOUND)
+    try:
+        require_permission(db, session["user_id"], session["clinic_id"], "appointment.manage", branch_id=entry_branch)
+    except ForbiddenError as exc:
+        raise _error("FORBIDDEN", "You do not have permission for this waitlist command.", status.HTTP_403_FORBIDDEN) from exc
     _csrf(request, session, csrf_token)
     sets = []
     params = {"clinic_id": session["clinic_id"], "id": entry_id}
@@ -129,7 +139,17 @@ def waitlist_update(entry_id: UUID, payload: WaitlistUpdate, request: Request, d
 
 @router.delete("/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
 def waitlist_delete(entry_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session"), csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")) -> None:
-    session = _staff_authorized(db, session_token, "appointment.manage")
+    session = _session_or_401(db, session_token)
+    if session["clinic_id"] is None:
+        raise _error("FORBIDDEN", "A clinic context is required.", status.HTTP_403_FORBIDDEN)
+    set_tenant_context(db, session["clinic_id"], session["user_id"])
+    entry_branch = db.execute(text("SELECT branch_id FROM waitlist_entries WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL"), {"clinic_id": session["clinic_id"], "id": entry_id}).scalar_one_or_none()
+    if entry_branch is None:
+        raise _error("NOT_FOUND", "Waitlist entry not found.", status.HTTP_404_NOT_FOUND)
+    try:
+        require_permission(db, session["user_id"], session["clinic_id"], "appointment.manage", branch_id=entry_branch)
+    except ForbiddenError as exc:
+        raise _error("FORBIDDEN", "You do not have permission for this waitlist command.", status.HTTP_403_FORBIDDEN) from exc
     _csrf(request, session, csrf_token)
     changed = db.execute(text("""
         UPDATE waitlist_entries SET status = 'cancelled', archived_at = now(), version = version + 1, updated_at = now()
