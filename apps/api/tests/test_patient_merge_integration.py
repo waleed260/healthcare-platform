@@ -128,7 +128,7 @@ def test_merge_moves_all_relationships_and_tombstones_source() -> None:
         assert counts["invoices"] == 1 and counts["leads.converted_to_patient_id"] == 1 and counts["clinical_tool_states"] == 1
     finally:
         with admin.begin() as c:
-            for table in ("package_sessions", "patient_packages", "package_definitions", "invoice_lines", "invoices", "clinical_tool_states", "clinical_form_responses", "clinical_form_templates", "prescriptions", "treatment_plans", "patient_documents", "patient_merge_events"):
+            for table in ("package_sessions", "patient_packages", "package_definitions", "invoice_lines", "invoices", "clinical_tool_states", "clinical_form_responses", "clinical_form_templates", "prescriptions", "treatment_plans", "patient_documents", "patient_merge_events", "waitlist_entries"):
                 c.execute(text(f"DELETE FROM {table} WHERE clinic_id = :clinic"), {"clinic": clinic})
             c.execute(text("UPDATE leads SET converted_to_patient_id = NULL WHERE clinic_id = :clinic"), {"clinic": clinic})
             c.execute(text("DELETE FROM leads WHERE clinic_id = :clinic"), {"clinic": clinic})

@@ -60,6 +60,7 @@ _DIRECT_REPOINT = (
     "patient_discharges",
     "patient_transfers",
     "patient_vitals",
+    "waitlist_entries",
 )
 
 # Many-to-many membership tables: move rows that do not already exist on the

@@ -26,6 +26,7 @@ from app.modules.authorization.service import ForbiddenError, require_permission
 from app.modules.identity.routes import _session_or_401, _validate_origin
 from app.modules.identity.service import SessionError, verify_csrf
 from app.modules.audit.service import record_event
+from app.modules.waitlist.routes import offer_freed_slot
 from app.modules.appointments.rate_limit import consume_public_management_limit
 from app.modules.blueprint_core.lead_service import (
     link_appointment_to_lead,
@@ -160,7 +161,7 @@ def _managed_appointment(db: Session, clinic_id: UUID, reference: str, token: st
         raise _error("NOT_FOUND", "Appointment not found.", status.HTTP_404_NOT_FOUND)
     suffix = " FOR UPDATE" if lock else ""
     row = db.execute(text(f"""
-        SELECT a.id, a.reference, a.status, a.starts_at, a.ends_at, a.version, t.expires_at
+        SELECT a.id, a.reference, a.status, a.starts_at, a.ends_at, a.version, t.expires_at, a.branch_id, a.doctor_id, a.service_id
         FROM appointments a JOIN booking_management_tokens t ON t.clinic_id = a.clinic_id AND t.appointment_id = a.id
         WHERE a.clinic_id = :clinic_id AND a.reference = :reference AND t.secret_hash = :secret_hash
           AND t.revoked_at IS NULL AND t.expires_at > now() AND a.archived_at IS NULL{suffix}
@@ -193,6 +194,7 @@ def public_management_cancel(reference: str, payload: PublicCancelRequest, reque
         db.rollback()
         raise _error("VERSION_CONFLICT", "The appointment changed before cancellation.", status.HTTP_409_CONFLICT)
     db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": clinic_id, "id": appointment["id"]})
+    offer_freed_slot(db, clinic_id, appointment["branch_id"], appointment["service_id"], appointment["doctor_id"], appointment["starts_at"])
     db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, reason) VALUES (:clinic_id, :id, :from_status, 'cancelled', :reason)"), {"clinic_id": clinic_id, "id": appointment["id"], "from_status": appointment["status"], "reason": payload.reason})
     db.execute(text("UPDATE booking_management_tokens SET revoked_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id"), {"clinic_id": clinic_id, "id": appointment["id"]})
     record_event(db, clinic_id=clinic_id, actor_user_id=None, action="public_appointment.cancel", entity_type="appointment", entity_id=appointment["id"], outcome="success", request_id=UUID(request.state.request_id))
@@ -366,7 +368,7 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
     branch_id = _appointment_branch_id(db, session_token, appointment_id)
     session = _staff_authorized(db, session_token, permission, branch_id=branch_id)
     _csrf(request, session, csrf_token)
-    row = db.execute(text("SELECT id, status, version, lead_id, series_id, starts_at FROM appointments WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL FOR UPDATE"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
+    row = db.execute(text("SELECT id, status, version, lead_id, series_id, starts_at, branch_id, doctor_id, service_id FROM appointments WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL FOR UPDATE"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
     if row is None:
         raise _error("NOT_FOUND", "Appointment not found.", status.HTTP_404_NOT_FOUND)
     if row["version"] != payload.expected_version:
@@ -392,11 +394,13 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
         raise _error("VERSION_CONFLICT", "The appointment changed before this command.", status.HTTP_409_CONFLICT)
     if payload.to_status in {"cancelled", "rescheduled", "no_show"} or (row["status"] == "waiting" and payload.to_status == "confirmed"):
         db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": session["clinic_id"], "id": appointment_id})
+    if payload.to_status == "cancelled":
+        offer_freed_slot(db, session["clinic_id"], row["branch_id"], row["service_id"], row["doctor_id"], row["starts_at"])
     db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id, reason) VALUES (:clinic_id, :id, :from_status, :to_status, :actor, :reason)"), {"clinic_id": session["clinic_id"], "id": appointment_id, "from_status": row["status"], "to_status": payload.to_status, "actor": session["user_id"], "reason": reason or None})
     series_cancelled = 0
     if payload.scope == "series":
         future_rows = db.execute(text("""
-            SELECT id, status, version, lead_id FROM appointments
+            SELECT id, status, version, lead_id, branch_id, doctor_id, service_id, starts_at FROM appointments
             WHERE clinic_id = :clinic_id AND series_id = :series_id AND archived_at IS NULL
               AND starts_at >= :starts_at AND id <> :id AND status IN ('requested', 'confirmed')
             ORDER BY starts_at FOR UPDATE
@@ -407,6 +411,7 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
                 db.rollback()
                 raise _error("VERSION_CONFLICT", "The appointment changed before this command.", status.HTTP_409_CONFLICT)
             db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": session["clinic_id"], "id": future["id"]})
+            offer_freed_slot(db, session["clinic_id"], future["branch_id"], future["service_id"], future["doctor_id"], future["starts_at"])
             db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id, reason) VALUES (:clinic_id, :id, :from_status, 'cancelled', :actor, :reason)"), {"clinic_id": session["clinic_id"], "id": future["id"], "from_status": future["status"], "actor": session["user_id"], "reason": reason or None})
             if future["lead_id"] is not None:
                 revert_lead_if_no_active_appointment(db, session["clinic_id"], future["lead_id"], session["user_id"], "appointment cancelled")
