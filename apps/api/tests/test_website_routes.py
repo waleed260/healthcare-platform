@@ -4,14 +4,23 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.config import Settings
 from app.modules.authorization.service import ForbiddenError, require_permission
 from app.modules.identity import routes as identity_routes
 from app.modules.websites import routes as website_routes
 from app.modules.websites.publishing import REQUIRED_LEGAL_SLUGS, validate_publish_snapshot
 
 
+ALLOWED_EMAIL = "website-owner@example.test"
+
+
 def _request() -> SimpleNamespace:
     return SimpleNamespace(state=SimpleNamespace(request_id="request-test"))
+
+
+@pytest.fixture
+def website_allowlist(monkeypatch):
+    monkeypatch.setattr(Settings, "website_access_allowlist", property(lambda self: {ALLOWED_EMAIL}))
 
 
 @pytest.mark.parametrize(
@@ -21,9 +30,9 @@ def _request() -> SimpleNamespace:
         ("website_editor", ["website.edit"]),
     ],
 )
-def test_auth_me_returns_website_permissions_for_role(monkeypatch, role, effective_permissions):
+def test_auth_me_returns_website_permissions_for_role(monkeypatch, website_allowlist, role, effective_permissions):
     user_id, clinic_id = uuid4(), uuid4()
-    session = {"user_id": user_id, "clinic_id": clinic_id, "display_name": role, "normalized_email": "vkdeku20@gmail.com"}
+    session = {"user_id": user_id, "clinic_id": clinic_id, "display_name": role, "normalized_email": ALLOWED_EMAIL}
     monkeypatch.setattr(identity_routes, "_session_or_401", lambda db, token: session)
     db = Mock()
     db.execute.return_value = Mock(mappings=lambda: Mock(one_or_none=lambda: {
@@ -39,7 +48,7 @@ def test_auth_me_returns_website_permissions_for_role(monkeypatch, role, effecti
     assert ("website.publish" in permissions) is (role == "owner")
 
 
-def test_auth_me_hides_website_permissions_for_non_allowlisted_email(monkeypatch):
+def test_auth_me_hides_website_permissions_for_non_allowlisted_email(monkeypatch, website_allowlist):
     user_id, clinic_id = uuid4(), uuid4()
     session = {"user_id": user_id, "clinic_id": clinic_id, "display_name": "Owner", "normalized_email": "other.owner@example.test"}
     monkeypatch.setattr(identity_routes, "_session_or_401", lambda db, token: session)
@@ -56,7 +65,7 @@ def test_auth_me_hides_website_permissions_for_non_allowlisted_email(monkeypatch
     assert permissions == {"patient.read"}
 
 
-def test_website_permissions_are_gated_by_allowlisted_email():
+def test_website_permissions_are_gated_by_allowlisted_email(website_allowlist):
     user_id, clinic_id = uuid4(), uuid4()
     db = Mock()
     db.execute.return_value.scalar_one.return_value = True
@@ -65,7 +74,7 @@ def test_website_permissions_are_gated_by_allowlisted_email():
     with pytest.raises(ForbiddenError):
         require_permission(db, user_id, clinic_id, "website.read")
 
-    db.execute.return_value.scalar_one_or_none.return_value = "vkdeku20@gmail.com"
+    db.execute.return_value.scalar_one_or_none.return_value = ALLOWED_EMAIL
     require_permission(db, user_id, clinic_id, "website.read")
     require_permission(db, user_id, clinic_id, "website.publish")
 

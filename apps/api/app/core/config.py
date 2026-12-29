@@ -44,9 +44,9 @@ class Settings(BaseSettings):
     public_app_url: str = "http://localhost:3000"
     public_website_domain: str = ""
     # Temporary rollout gate: comma-separated account emails allowed to use the
-    # website module (website.read/edit/publish). Default limits it to the owner's
-    # account; set to an empty string to open the module to every role again.
-    website_access_emails: str = "vkdeku20@gmail.com"
+    # website module (website.read/edit/publish). Set WEBSITE_ACCESS_EMAILS in the
+    # environment; an empty string opens the module to every role.
+    website_access_emails: str = ""
     private_storage_root: str = "/tmp/healthcare-private"
     public_storage_root: str = "/tmp/healthcare-public"
     storage_backend: str = "local"

@@ -5,7 +5,7 @@ to complete the backend plan/code first and deploy at the end, and **no payment 
 added. Neon staging DB is now at `0112_search_trgm_indexes` (same as code head). User chose to
 deploy as **staging first** (`STORAGE_BACKEND=local`); Supabase storage, Sentry and
 `COOKIE_DOMAIN` stay as production blockers for later. Website tab stays allowlisted to
-`vkdeku20@gmail.com` (`WEBSITE_ACCESS_EMAILS`). Vercel URL
+the owner account in `WEBSITE_ACCESS_EMAILS` (value only in `.env.deploy.local`). Vercel URL
 `https://web-eight-flax-pmiw08soee.vercel.app` answered HTTP 200 on 2026-12-29 and matches
 the staging origins in `.env.deploy.local`.
 
@@ -59,8 +59,8 @@ resource `healthcare-db`, Neon project `jolly-hall-03595131`, no card):
   `0111_website_form_share_links`, PostgreSQL 18.7).
 - Checks passed: runtime SELECT on every public table, `runtime read plans: 2`,
   `runtime can INSERT clinics: true`, `runtime role owns tables: 0`.
-- A platform-admin account was created for `vkdeku20@gmail.com` (password is only in the local
-gitignored `.env.deploy.local`; change it on first login).
+- A platform-admin account was created for the owner email (value and password only in the
+local gitignored `.env.deploy.local`; change the password on first login).
 - The resource was disconnected from the frontend Vercel project after pulling credentials, so
 no DB env vars remain on the frontend project.
 - Local staging env (pooled runtime `DATABASE_URL`, direct owner

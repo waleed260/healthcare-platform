@@ -40,7 +40,9 @@ def main() -> None:
     owner_password = os.environ.get("OWNER_PASSWORD")
     if not owner_password:
         raise SystemExit("OWNER_PASSWORD must be set to seed the platform owner")
-    owner_email = os.environ.get("OWNER_EMAIL", "vkdeku20@gmail.com").strip().casefold()
+    owner_email = os.environ.get("OWNER_EMAIL", "").strip().casefold()
+    if not owner_email:
+        raise SystemExit("OWNER_EMAIL must be set to seed the platform owner")
 
     today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     with psycopg.connect(connection_url(), row_factory=dict_row) as db:
