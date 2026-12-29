@@ -1,9 +1,10 @@
 from datetime import date, datetime, time, timedelta, timezone
+import calendar
 import hashlib
 import json
 import secrets
 import threading
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from cachetools import TTLCache
@@ -268,7 +269,8 @@ def appointment_list(request: Request, branch_id: UUID | None = Query(default=No
     rows = db.execute(text("""
         SELECT a.id, a.reference, a.branch_id, a.doctor_id, a.service_id, a.patient_id,
                p.full_name AS patient_name,
-               a.starts_at, a.ends_at, a.status, a.source, a.version, a.created_at, a.updated_at
+               a.starts_at, a.ends_at, a.status, a.source, a.version, a.created_at, a.updated_at,
+               a.series_id, a.recurrence_rule
         FROM appointments a
         LEFT JOIN patients p ON p.clinic_id = a.clinic_id AND p.id = a.patient_id
         WHERE a.clinic_id = :clinic_id AND a.archived_at IS NULL
@@ -321,7 +323,7 @@ def internal_availability(*, request: Request, branch_id: UUID = Query(), servic
 def appointment_detail(appointment_id: UUID, request: Request, db: Session = Depends(get_db), session_token: str | None = Cookie(default=None, alias="healthcare_session")) -> dict:
     branch_id = _appointment_branch_id(db, session_token, appointment_id)
     session = _staff_authorized(db, session_token, "appointment.read", branch_id=branch_id)
-    row = db.execute(text("SELECT appointments.id, reference, branch_id, doctor_id, service_id, patient_id, token_number, (SELECT full_name FROM patients p WHERE p.clinic_id = appointments.clinic_id AND p.id = appointments.patient_id) AS patient_name, starts_at, ends_at, occupancy_start, occupancy_end, status, source, policy_snapshot, appointments.version, appointments.created_at, appointments.updated_at FROM appointments WHERE clinic_id = :clinic_id AND appointments.id = :id AND archived_at IS NULL"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
+    row = db.execute(text("SELECT appointments.id, reference, branch_id, doctor_id, service_id, patient_id, token_number, (SELECT full_name FROM patients p WHERE p.clinic_id = appointments.clinic_id AND p.id = appointments.patient_id) AS patient_name, starts_at, ends_at, occupancy_start, occupancy_end, status, source, policy_snapshot, appointments.version, appointments.created_at, appointments.updated_at, series_id, recurrence_rule FROM appointments WHERE clinic_id = :clinic_id AND appointments.id = :id AND archived_at IS NULL"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
     if row is None:
         raise _error("NOT_FOUND", "Appointment not found.", status.HTTP_404_NOT_FOUND)
     db.commit()
@@ -364,7 +366,7 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
     branch_id = _appointment_branch_id(db, session_token, appointment_id)
     session = _staff_authorized(db, session_token, permission, branch_id=branch_id)
     _csrf(request, session, csrf_token)
-    row = db.execute(text("SELECT id, status, version, lead_id FROM appointments WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL FOR UPDATE"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
+    row = db.execute(text("SELECT id, status, version, lead_id, series_id, starts_at FROM appointments WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL FOR UPDATE"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
     if row is None:
         raise _error("NOT_FOUND", "Appointment not found.", status.HTTP_404_NOT_FOUND)
     if row["version"] != payload.expected_version:
@@ -377,6 +379,11 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
         raise _error("INVALID_TRANSITION", "This appointment cannot make that transition.", status.HTTP_400_BAD_REQUEST) from exc
     if payload.to_status in {"in_consultation", "completed"}:
         raise _error("INVALID_TRANSITION", "Start and complete consultations from the queue so the queue and encounter stay in sync.", status.HTTP_400_BAD_REQUEST)
+    if payload.scope == "series":
+        if payload.to_status != "cancelled":
+            raise _error("INVALID_INPUT", "Series scope is only supported for cancellation.", status.HTTP_400_BAD_REQUEST)
+        if row["series_id"] is None:
+            raise _error("INVALID_INPUT", "This appointment is not part of a recurring series.", status.HTTP_400_BAD_REQUEST)
     blocks_time = payload.to_status not in {"cancelled", "rescheduled", "no_show"}
     reason = ": ".join(value for value in (payload.reason_code, payload.note) if value)
     updated = db.execute(text("UPDATE appointments SET status = :status, blocks_time = :blocks_time, cancellation_reason = :reason, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND status = :from_status RETURNING id, status, version, status_changed_at"), {"clinic_id": session["clinic_id"], "id": appointment_id, "status": payload.to_status, "blocks_time": blocks_time, "reason": reason or None, "from_status": row["status"]}).mappings().one_or_none()
@@ -386,6 +393,24 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
     if payload.to_status in {"cancelled", "rescheduled", "no_show"} or (row["status"] == "waiting" and payload.to_status == "confirmed"):
         db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": session["clinic_id"], "id": appointment_id})
     db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id, reason) VALUES (:clinic_id, :id, :from_status, :to_status, :actor, :reason)"), {"clinic_id": session["clinic_id"], "id": appointment_id, "from_status": row["status"], "to_status": payload.to_status, "actor": session["user_id"], "reason": reason or None})
+    series_cancelled = 0
+    if payload.scope == "series":
+        future_rows = db.execute(text("""
+            SELECT id, status, version, lead_id FROM appointments
+            WHERE clinic_id = :clinic_id AND series_id = :series_id AND archived_at IS NULL
+              AND starts_at >= :starts_at AND id <> :id AND status IN ('requested', 'confirmed')
+            ORDER BY starts_at FOR UPDATE
+        """), {"clinic_id": session["clinic_id"], "series_id": row["series_id"], "starts_at": row["starts_at"], "id": appointment_id}).mappings().all()
+        for future in future_rows:
+            changed = db.execute(text("UPDATE appointments SET status = 'cancelled', blocks_time = false, cancellation_reason = :reason, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND status = :from_status RETURNING id"), {"clinic_id": session["clinic_id"], "id": future["id"], "from_status": future["status"], "reason": reason or None}).scalar_one_or_none()
+            if changed is None:
+                db.rollback()
+                raise _error("VERSION_CONFLICT", "The appointment changed before this command.", status.HTTP_409_CONFLICT)
+            db.execute(text("UPDATE queue_entries SET status = 'cancelled', version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :id AND status IN ('waiting', 'in_consultation')"), {"clinic_id": session["clinic_id"], "id": future["id"]})
+            db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id, reason) VALUES (:clinic_id, :id, :from_status, 'cancelled', :actor, :reason)"), {"clinic_id": session["clinic_id"], "id": future["id"], "from_status": future["status"], "actor": session["user_id"], "reason": reason or None})
+            if future["lead_id"] is not None:
+                revert_lead_if_no_active_appointment(db, session["clinic_id"], future["lead_id"], session["user_id"], "appointment cancelled")
+            series_cancelled += 1
     # Keep a linked lead in sync with real attendance: arrival is the authoritative visit event;
     # cancellation / no-show returns the lead to the working pipeline (never lost, never visited).
     if row["lead_id"] is not None:
@@ -395,7 +420,10 @@ def appointment_transition(appointment_id: UUID, payload: AppointmentTransitionR
             revert_lead_if_no_active_appointment(db, session["clinic_id"], row["lead_id"], session["user_id"], f"appointment {payload.to_status}")
     _audit(db, request, session, f"appointment.{payload.to_status}", appointment_id)
     db.commit()
-    return {"data": dict(updated), "meta": {"request_id": request.state.request_id}}
+    data = dict(updated)
+    if payload.scope == "series":
+        data["series_cancelled"] = series_cancelled
+    return {"data": data, "meta": {"request_id": request.state.request_id}}
 
 
 @appointment_router.post("/{appointment_id}/approve")
@@ -439,7 +467,7 @@ def appointment_reschedule(appointment_id: UUID, payload: AppointmentRescheduleR
     branch_id = _appointment_branch_id(db, session_token, appointment_id)
     session = _staff_authorized(db, session_token, "appointment.reschedule", branch_id=branch_id)
     _csrf(request, session, csrf_token)
-    old = db.execute(text("SELECT id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, occupancy_start, occupancy_end, status, version, policy_snapshot FROM appointments WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL FOR UPDATE"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
+    old = db.execute(text("SELECT id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, occupancy_start, occupancy_end, status, version, policy_snapshot, series_id, recurrence_rule FROM appointments WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL FOR UPDATE"), {"clinic_id": session["clinic_id"], "id": appointment_id}).mappings().one_or_none()
     if old is None:
         raise _error("NOT_FOUND", "Appointment not found.", status.HTTP_404_NOT_FOUND)
     if old["version"] != payload.expected_version:
@@ -456,6 +484,55 @@ def appointment_reschedule(appointment_id: UUID, payload: AppointmentRescheduleR
     before = int(policy.get("buffer_before_minutes", 0))
     after = int(policy.get("buffer_after_minutes", 0))
     starts_at = payload.starts_at.astimezone(timezone.utc)
+    if payload.scope == "series":
+        if old["series_id"] is None:
+            raise _error("INVALID_INPUT", "This appointment is not part of a recurring series.", status.HTTP_400_BAD_REQUEST)
+        delta = starts_at - old["starts_at"]
+        rows = db.execute(text("""
+            SELECT id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, status, version, policy_snapshot, series_id, recurrence_rule
+            FROM appointments
+            WHERE clinic_id = :clinic_id AND series_id = :series_id AND archived_at IS NULL
+              AND starts_at >= :starts_at AND status IN ('requested', 'confirmed')
+            ORDER BY starts_at FOR UPDATE
+        """), {"clinic_id": session["clinic_id"], "series_id": old["series_id"], "starts_at": old["starts_at"]}).mappings().all()
+        plans = []
+        for item in rows:
+            item_policy = item["policy_snapshot"] or {}
+            item_duration = int(item_policy.get("duration_minutes", round((item["ends_at"] - item["starts_at"]).total_seconds() / 60)))
+            item_before = int(item_policy.get("buffer_before_minutes", 0))
+            item_after = int(item_policy.get("buffer_after_minutes", 0))
+            new_start = item["starts_at"] + delta
+            new_end = new_start + timedelta(minutes=item_duration)
+            occ_start = new_start - timedelta(minutes=item_before)
+            occ_end = new_end + timedelta(minutes=item_after)
+            _validate_commit_time(db=db, clinic_id=session["clinic_id"], branch_id=item["branch_id"], doctor_id=item["doctor_id"], service_id=item["service_id"], branch_timezone=branch["timezone"], starts_at=new_start, ends_at=new_end, occupancy_start=occ_start, occupancy_end=occ_end, exclude_appointment_id=item["id"], exclude_series_id=old["series_id"])
+            plans.append((item, new_start, new_end, occ_start, occ_end, item_policy))
+        replacements = []
+        for item, new_start, new_end, occ_start, occ_end, item_policy in plans:
+            transitioned = db.execute(text("UPDATE appointments SET status = 'rescheduled', blocks_time = false, status_changed_at = now(), version = version + 1, updated_at = now() WHERE clinic_id = :clinic_id AND id = :id AND status = :from_status AND version = :expected_version RETURNING id"), {"clinic_id": session["clinic_id"], "id": item["id"], "expected_version": item["version"], "from_status": item["status"]}).scalar_one_or_none()
+            if transitioned is None:
+                db.rollback()
+                raise _error("VERSION_CONFLICT", "The appointment changed before rescheduling.", status.HTTP_409_CONFLICT)
+            try:
+                replacement = db.execute(text("""
+                    INSERT INTO appointments (clinic_id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, occupancy_start, occupancy_end, status, blocks_time, source, reference, idempotency_key, idempotency_body_hash, policy_snapshot, supersedes_appointment_id, status_changed_at, series_id, recurrence_rule)
+                    VALUES (:clinic_id, :branch_id, :doctor_id, :service_id, :patient_id, :lead_id, :starts_at, :ends_at, :occupancy_start, :occupancy_end, :status, true, 'staff', :reference, :idempotency_key, :body_hash, CAST(:policy AS jsonb), :supersedes, now(), :series_id, :recurrence_rule)
+                    RETURNING id, reference, status, version, starts_at, ends_at
+                """), {"clinic_id": session["clinic_id"], "branch_id": item["branch_id"], "doctor_id": item["doctor_id"], "service_id": item["service_id"], "patient_id": item["patient_id"], "lead_id": item["lead_id"], "starts_at": new_start, "ends_at": new_end, "occupancy_start": occ_start, "occupancy_end": occ_end, "status": item["status"], "reference": f"RS-{secrets.token_hex(5).upper()}", "idempotency_key": f"reschedule:{item['id']}:{item['version']}:{new_start.isoformat()}", "body_hash": hashlib.sha256(f"{item['id']}:{new_start.isoformat()}".encode()).hexdigest(), "policy": json.dumps(item_policy), "supersedes": item["id"], "series_id": item["series_id"], "recurrence_rule": item["recurrence_rule"]}).mappings().one()
+            except Exception as exc:
+                db.rollback()
+                if "no_doctor_overlap" in str(exc):
+                    raise _error("APPOINTMENT_CONFLICT", "The selected time is no longer available.", status.HTTP_409_CONFLICT) from exc
+                raise
+            management_secret = secrets.token_urlsafe(32)
+            db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, from_status, to_status, actor_user_id, reason) VALUES (:clinic_id, :old_id, :old_status, 'rescheduled', :actor, :reason), (:clinic_id, :new_id, NULL, :new_status, :actor, :reason)"), {"clinic_id": session["clinic_id"], "old_id": item["id"], "old_status": item["status"], "new_id": replacement["id"], "new_status": item["status"], "actor": session["user_id"], "reason": payload.reason})
+            db.execute(text("UPDATE booking_management_tokens SET revoked_at = now() WHERE clinic_id = :clinic_id AND appointment_id = :old_id AND revoked_at IS NULL"), {"clinic_id": session["clinic_id"], "old_id": item["id"]})
+            db.execute(text("INSERT INTO booking_management_tokens (clinic_id, appointment_id, secret_hash, expires_at) VALUES (:clinic_id, :new_id, :secret_hash, :expires_at)"), {"clinic_id": session["clinic_id"], "new_id": replacement["id"], "secret_hash": hash_token(management_secret), "expires_at": new_end + timedelta(days=30)})
+            replacements.append({"original_appointment_id": item["id"], "replacement": dict(replacement), "management_secret": management_secret})
+        _audit(db, request, session, "appointment.reschedule", appointment_id)
+        db.commit()
+        anchor = replacements[0] if replacements else {"original_appointment_id": appointment_id, "replacement": None, "management_secret": None}
+        return {"data": {**anchor, "rescheduled_count": len(replacements)}, "meta": {"request_id": request.state.request_id}}
     ends_at = starts_at + timedelta(minutes=duration)
     occupancy_start = starts_at - timedelta(minutes=before)
     occupancy_end = ends_at + timedelta(minutes=after)
@@ -534,6 +611,15 @@ def create_internal_booking(payload: InternalBookingRequest, request: Request, d
     occupancy_start = starts_at - timedelta(minutes=service["buffer_before_minutes"])
     occupancy_end = ends_at + timedelta(minutes=service["buffer_after_minutes"])
     _validate_commit_time(db=db, clinic_id=clinic_id, branch_id=payload.branch_id, doctor_id=doctor_id, service_id=payload.service_id, branch_timezone=branch["timezone"], starts_at=starts_at, ends_at=ends_at, occupancy_start=occupancy_start, occupancy_end=occupancy_end, min_notice_minutes=0, allow_overlap=True)
+    series_id = uuid4() if payload.recurrence else None
+    occurrences = [(starts_at, ends_at, occupancy_start, occupancy_end)]
+    if payload.recurrence:
+        for extra_start in _occurrence_starts(starts_at, payload.recurrence, payload.recurrence_count, branch["timezone"]):
+            extra_end = extra_start + timedelta(minutes=service["duration_minutes"])
+            extra_occ_start = extra_start - timedelta(minutes=service["buffer_before_minutes"])
+            extra_occ_end = extra_end + timedelta(minutes=service["buffer_after_minutes"])
+            _validate_commit_time(db=db, clinic_id=clinic_id, branch_id=payload.branch_id, doctor_id=doctor_id, service_id=payload.service_id, branch_timezone=branch["timezone"], starts_at=extra_start, ends_at=extra_end, occupancy_start=extra_occ_start, occupancy_end=extra_occ_end, min_notice_minutes=0, allow_overlap=True)
+            occurrences.append((extra_start, extra_end, extra_occ_start, extra_occ_end))
     if payload.patient_id:
         patient = db.execute(text("SELECT id FROM patients WHERE clinic_id = :clinic_id AND id = :id AND archived_at IS NULL"), {"clinic_id": clinic_id, "id": payload.patient_id}).scalar_one_or_none()
         if patient is None:
@@ -564,36 +650,41 @@ def create_internal_booking(payload: InternalBookingRequest, request: Request, d
         policy["appointment_type"] = payload.appointment_type
     if payload.payment_method:
         policy["payment_method"] = payload.payment_method
-    booking_date = starts_at.date()
-    token_number = db.execute(text("""
-        INSERT INTO appointment_token_sequences (clinic_id, branch_id, sequence_date, next_value)
-        VALUES (:clinic_id, :branch_id, :seq_date, 2)
-        ON CONFLICT (clinic_id, branch_id, sequence_date)
-        DO UPDATE SET next_value = appointment_token_sequences.next_value + 1
-        RETURNING next_value - 1
-    """), {"clinic_id": clinic_id, "branch_id": payload.branch_id, "seq_date": booking_date}).scalar_one()
-    try:
-        appointment = db.execute(text("""
-            INSERT INTO appointments (clinic_id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, occupancy_start, occupancy_end, status, blocks_time, source, reference, idempotency_key, idempotency_body_hash, policy_snapshot, token_number)
-            VALUES (:clinic_id, :branch_id, :doctor_id, :service_id, :patient_id, :lead_id, :starts_at, :ends_at, :occupancy_start, :occupancy_end, 'confirmed', false, 'staff', :reference, :idempotency_key, :body_hash, CAST(:policy AS jsonb), :token_number)
-            RETURNING id, reference, status, token_number
-        """), {"clinic_id": clinic_id, "branch_id": payload.branch_id, "doctor_id": doctor_id, "service_id": payload.service_id, "patient_id": patient_id, "lead_id": payload.lead_id, "starts_at": starts_at, "ends_at": ends_at, "occupancy_start": occupancy_start, "occupancy_end": occupancy_end, "reference": reference, "idempotency_key": idempotency_key, "body_hash": body_hash, "policy": json.dumps(policy), "token_number": token_number}).mappings().one()
-    except IntegrityError as exc:
-        db.rollback()
-        replay = _replay_idempotent_booking(db, clinic_id, idempotency_key, body_hash, request)
-        if replay:
-            return replay
-        if "no_doctor_overlap" in str(exc):
-            raise _error("APPOINTMENT_CONFLICT", "The selected time is no longer available.", status.HTTP_409_CONFLICT) from exc
-        raise
-    db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, to_status, actor_user_id) VALUES (:clinic_id, :appointment_id, 'confirmed', :actor)"), {"clinic_id": clinic_id, "appointment_id": appointment["id"], "actor": session["user_id"]})
+    created: list[dict] = []
+    for index, (occ_starts, occ_ends, occ_occ_start, occ_occ_end) in enumerate(occurrences):
+        occ_reference = reference if index == 0 else f"BK-{secrets.token_hex(5).upper()}"
+        occ_idempotency = idempotency_key if index == 0 else f"series:{series_id}:{index}"
+        occ_token = _next_token_number(db, clinic_id, payload.branch_id, occ_starts.date())
+        try:
+            row = db.execute(text("""
+                INSERT INTO appointments (clinic_id, branch_id, doctor_id, service_id, patient_id, lead_id, starts_at, ends_at, occupancy_start, occupancy_end, status, blocks_time, source, reference, idempotency_key, idempotency_body_hash, policy_snapshot, token_number, series_id, recurrence_rule)
+                VALUES (:clinic_id, :branch_id, :doctor_id, :service_id, :patient_id, :lead_id, :starts_at, :ends_at, :occupancy_start, :occupancy_end, 'confirmed', false, 'staff', :reference, :idempotency_key, :body_hash, CAST(:policy AS jsonb), :token_number, :series_id, :recurrence_rule)
+                RETURNING id, reference, status, token_number
+            """), {"clinic_id": clinic_id, "branch_id": payload.branch_id, "doctor_id": doctor_id, "service_id": payload.service_id, "patient_id": patient_id, "lead_id": payload.lead_id, "starts_at": occ_starts, "ends_at": occ_ends, "occupancy_start": occ_occ_start, "occupancy_end": occ_occ_end, "reference": occ_reference, "idempotency_key": occ_idempotency, "body_hash": body_hash, "policy": json.dumps(policy), "token_number": occ_token, "series_id": series_id, "recurrence_rule": payload.recurrence}).mappings().one()
+        except IntegrityError as exc:
+            db.rollback()
+            if index == 0:
+                replay = _replay_idempotent_booking(db, clinic_id, idempotency_key, body_hash, request)
+                if replay:
+                    return replay
+            if "no_doctor_overlap" in str(exc):
+                raise _error("APPOINTMENT_CONFLICT", "The selected time is no longer available.", status.HTTP_409_CONFLICT) from exc
+            raise
+        db.execute(text("INSERT INTO appointment_history (clinic_id, appointment_id, to_status, actor_user_id) VALUES (:clinic_id, :appointment_id, 'confirmed', :actor)"), {"clinic_id": clinic_id, "appointment_id": row["id"], "actor": session["user_id"]})
+        created.append(row)
+    appointment = created[0]
     # Booking from a lead advances the lead to appointment_booked (idempotent, guarded) in the
     # same transaction, so a rolled-back appointment never leaves a falsely "booked" lead.
     if payload.lead_id is not None:
         link_appointment_to_lead(db, clinic_id, payload.lead_id, session["user_id"])
     _audit(db, request, session, "appointment.create", appointment["id"])
     db.commit()
-    return {"data": {"reference": appointment["reference"], "status": appointment["status"], "token_number": appointment["token_number"], "starts_at": starts_at.isoformat()}, "meta": {"request_id": request.state.request_id}}
+    data: dict = {"reference": appointment["reference"], "status": appointment["status"], "token_number": appointment["token_number"], "starts_at": starts_at.isoformat()}
+    if series_id is not None:
+        data["series_id"] = str(series_id)
+        data["occurrences"] = len(created)
+        data["references"] = [row["reference"] for row in created]
+    return {"data": data, "meta": {"request_id": request.state.request_id}}
 
 
 @availability_router.get("")
@@ -703,6 +794,34 @@ def _booking_unavailable(message: str = "The selected time is no longer availabl
     return _error("APPOINTMENT_UNAVAILABLE", message, status.HTTP_409_CONFLICT)
 
 
+def _next_token_number(db: Session, clinic_id: UUID, branch_id: UUID, seq_date: date) -> int:
+    return db.execute(text("""
+        INSERT INTO appointment_token_sequences (clinic_id, branch_id, sequence_date, next_value)
+        VALUES (:clinic_id, :branch_id, :seq_date, 2)
+        ON CONFLICT (clinic_id, branch_id, sequence_date)
+        DO UPDATE SET next_value = appointment_token_sequences.next_value + 1
+        RETURNING next_value - 1
+    """), {"clinic_id": clinic_id, "branch_id": branch_id, "seq_date": seq_date}).scalar_one()
+
+
+def _occurrence_starts(base_utc: datetime, rule: str, count: int, branch_timezone: str) -> list[datetime]:
+    """Following occurrence start times, keeping the branch wall-clock time."""
+    zone = ZoneInfo(branch_timezone)
+    local = base_utc.astimezone(zone)
+    result: list[datetime] = []
+    for index in range(1, count):
+        if rule == "weekly":
+            nxt = local + timedelta(days=7 * index)
+        else:
+            month_index = local.month - 1 + index
+            year = local.year + month_index // 12
+            month = month_index % 12 + 1
+            day = min(local.day, calendar.monthrange(year, month)[1])
+            nxt = local.replace(year=year, month=month, day=day)
+        result.append(nxt.astimezone(timezone.utc))
+    return result
+
+
 def _replay_idempotent_booking(db: Session, clinic_id: UUID, idempotency_key: str, body_hash: str, request: Request) -> dict | None:
     """Replay a committed booking after a concurrent unique-key race."""
     set_tenant_context(db, clinic_id)
@@ -729,7 +848,7 @@ def _clock_value(value: object) -> time | None:
     return None
 
 
-def _validate_commit_time(*, db: Session, clinic_id: UUID, branch_id: UUID, doctor_id: UUID, service_id: UUID, branch_timezone: str, starts_at: datetime, ends_at: datetime, occupancy_start: datetime, occupancy_end: datetime, exclude_appointment_id: UUID | None = None, min_notice_minutes: int = 120, allow_overlap: bool = False) -> None:
+def _validate_commit_time(*, db: Session, clinic_id: UUID, branch_id: UUID, doctor_id: UUID, service_id: UUID, branch_timezone: str, starts_at: datetime, ends_at: datetime, occupancy_start: datetime, occupancy_end: datetime, exclude_appointment_id: UUID | None = None, exclude_series_id: UUID | None = None, min_notice_minutes: int = 120, allow_overlap: bool = False) -> None:
     """Re-evaluate all non-constraint scheduling rules in the booking transaction.
 
     Availability responses are advisory. This check is deliberately repeated immediately
@@ -754,7 +873,7 @@ def _validate_commit_time(*, db: Session, clinic_id: UUID, branch_id: UUID, doct
     if local_start.date() != local_end.date() or local_occupancy_start.date() != local_occupancy_end.date():
         raise _booking_unavailable("The appointment must fit within one local calendar day.")
 
-    params = {"clinic_id": clinic_id, "branch_id": branch_id, "doctor_id": doctor_id, "service_id": service_id, "day": local_start.date(), "exclude_appointment_id": exclude_appointment_id}
+    params = {"clinic_id": clinic_id, "branch_id": branch_id, "doctor_id": doctor_id, "service_id": service_id, "day": local_start.date(), "exclude_appointment_id": exclude_appointment_id, "exclude_series_id": exclude_series_id}
     hours = db.execute(text("""
         SELECT opens_at, closes_at, breaks
         FROM branch_hours
@@ -825,6 +944,7 @@ def _validate_commit_time(*, db: Session, clinic_id: UUID, branch_id: UUID, doct
         SELECT 1 FROM appointments
         WHERE clinic_id = :clinic_id AND doctor_id = :doctor_id AND blocks_time = true
           AND (:exclude_appointment_id IS NULL OR id <> :exclude_appointment_id)
+          AND (:exclude_series_id IS NULL OR series_id IS DISTINCT FROM :exclude_series_id)
           AND status NOT IN ('cancelled', 'rescheduled')
           AND occupancy_end > :occupancy_start AND occupancy_start < :occupancy_end
         LIMIT 1

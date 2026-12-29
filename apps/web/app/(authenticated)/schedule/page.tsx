@@ -7,7 +7,7 @@ import AddAppointmentDrawer from "../_lib/add-appointment-drawer";
 import BlockTimeDrawer from "../_lib/block-time-drawer";
 import { api, writeHeaders } from "../_lib/client";
 
-type Appointment = { id: string; reference: string; branch_id: string; doctor_id: string | null; service_id: string | null; patient_id: string | null; patient_name: string | null; starts_at: string; ends_at: string; status: string; source?: string; version: number };
+type Appointment = { id: string; reference: string; branch_id: string; doctor_id: string | null; service_id: string | null; patient_id: string | null; patient_name: string | null; starts_at: string; ends_at: string; status: string; source?: string; version: number; series_id?: string | null; recurrence_rule?: string | null };
 type Option = { id: string; name?: string; public_name?: string };
 type ViewMode = "day" | "week" | "month";
 type Session = { permissions?: string[]; clinic_slug?: string | null };
@@ -46,6 +46,7 @@ export default function SchedulePage() {
   const [rescheduleTime, setRescheduleTime] = useState("");
   const [reason, setReason] = useState("Schedule update");
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [scope, setScope] = useState<"single" | "series">("single");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +95,7 @@ export default function SchedulePage() {
   const changePeriod = (amount: number) => setCursorDate((current) => view === "day" ? addDays(current, amount) : view === "week" ? addDays(current, amount * 7) : new Date(current.getFullYear(), current.getMonth() + amount, 1));
 
   const openAppointment = async (appointment: Appointment) => {
-    setSelected(appointment); setAssignDoctor(appointment.doctor_id ?? ""); setRescheduleDate(dateKey(new Date(appointment.starts_at))); setRescheduleTime(`${String(new Date(appointment.starts_at).getHours()).padStart(2, "0")}:${String(new Date(appointment.starts_at).getMinutes()).padStart(2, "0")}`);
+    setSelected(appointment); setScope("single"); setAssignDoctor(appointment.doctor_id ?? ""); setRescheduleDate(dateKey(new Date(appointment.starts_at))); setRescheduleTime(`${String(new Date(appointment.starts_at).getHours()).padStart(2, "0")}:${String(new Date(appointment.starts_at).getMinutes()).padStart(2, "0")}`);
     try { const loaded = await api<Appointment>(`/api/v1/appointments/${appointment.id}`); setDetail(loaded); setAssignDoctor(loaded.doctor_id ?? ""); } catch { setDetail(appointment); }
   };
 
@@ -105,7 +106,7 @@ export default function SchedulePage() {
     finally { setBusy(null); }
   };
 
-  const reschedule = (appointment: Appointment, targetDate: string, targetTime: string) => { if (!can("appointment.reschedule")) return; const [hour, minute] = targetTime.split(":").map(Number); const startsAt = dateAt(targetDate, hour, minute).toISOString(); void command("reschedule", `/api/v1/appointments/${appointment.id}/reschedule`, { starts_at: startsAt, expected_version: appointment.version, reason }); };
+  const reschedule = (appointment: Appointment, targetDate: string, targetTime: string, applyScope: "single" | "series" = "single") => { if (!can("appointment.reschedule")) return; const [hour, minute] = targetTime.split(":").map(Number); const startsAt = dateAt(targetDate, hour, minute).toISOString(); const body: Record<string, unknown> = { starts_at: startsAt, expected_version: appointment.version, reason }; if (applyScope === "series" && (detail ?? appointment).series_id) body.scope = "series"; void command("reschedule", `/api/v1/appointments/${appointment.id}/reschedule`, body); };
   const dropOnDay = (day: Date) => { if (!draggedId) return; const appointment = appointments.find((item) => item.id === draggedId); if (!appointment) return; reschedule(appointment, dateKey(day), `${String(new Date(appointment.starts_at).getHours()).padStart(2, "0")}:${String(new Date(appointment.starts_at).getMinutes()).padStart(2, "0")}`); setDraggedId(null); };
   const actionStatus = detail?.status ?? selected?.status;
   const selectedAppointment = detail ?? selected;
@@ -160,6 +161,7 @@ export default function SchedulePage() {
           <div className="appt-hero-meta">
             <span className={`appt-status ${statusClass(actionStatus ?? "requested")}`}><i aria-hidden="true" />{statusLabels[actionStatus ?? "requested"]}</span>
             <span className="appt-ref">{(detail ?? selected).reference}</span>
+            {(detail ?? selected).series_id && <span className="appt-ref">↻ {formatDay(new Date((detail ?? selected).starts_at), { weekday: "short" })} {(detail ?? selected).recurrence_rule ?? ""} series</span>}
           </div>
         </header>
         <dl className="appt-facts">
@@ -188,9 +190,10 @@ export default function SchedulePage() {
               <label>Time<input type="time" aria-label="Reschedule time" value={rescheduleTime} onChange={(event) => setRescheduleTime(event.target.value)} disabled={!can("appointment.reschedule")} /></label>
               <label className="appt-span">Reason<input aria-label="Reschedule reason" value={reason} onChange={(event) => setReason(event.target.value)} disabled={!can("appointment.reschedule")} /></label>
             </div>
-            <button className="button button-secondary" onClick={() => reschedule(detail ?? selected, rescheduleDate, rescheduleTime)} disabled={!can("appointment.reschedule") || busy !== null} title={!can("appointment.reschedule") ? "Requires appointment.reschedule" : undefined}>Reschedule <span>↗</span></button>
+            {(detail ?? selected).series_id && <label>Applies to<select aria-label="Series scope" value={scope} onChange={(event) => setScope(event.target.value as "single" | "series")}><option value="single">This appointment only</option><option value="series">This and all future in series</option></select></label>}
+            <button className="button button-secondary" onClick={() => reschedule(detail ?? selected, rescheduleDate, rescheduleTime, scope)} disabled={!can("appointment.reschedule") || busy !== null} title={!can("appointment.reschedule") ? "Requires appointment.reschedule" : undefined}>Reschedule <span>↗</span></button>
           </section>}
-          {["requested", "confirmed"].includes(actionStatus ?? "") && <div className="appt-danger"><button className="text-control danger-control" onClick={() => void command("cancel", `/api/v1/appointments/${selected.id}/cancel`, { expected_version: (detail ?? selected).version, reason_code: "staff_request", note: "Cancelled from schedule" })} disabled={!can("appointment.cancel") || busy !== null}>Cancel appointment</button></div>}
+          {["requested", "confirmed"].includes(actionStatus ?? "") && <div className="appt-danger"><button className="text-control danger-control" onClick={() => void command("cancel", `/api/v1/appointments/${selected.id}/cancel`, { expected_version: (detail ?? selected).version, reason_code: "staff_request", note: "Cancelled from schedule", ...(scope === "series" && (detail ?? selected).series_id ? { scope: "series" } : {}) })} disabled={!can("appointment.cancel") || busy !== null}>{scope === "series" && (detail ?? selected).series_id ? "Cancel series" : "Cancel appointment"}</button></div>}
           {!can("appointment.approve") && actionStatus === "requested" && <p className="drawer-note">Approve is disabled because this session lacks appointment.approve.</p>}
           {!can("appointment.reschedule") && <p className="drawer-note">Reschedule is disabled because this session lacks appointment.reschedule.</p>}
         </div>

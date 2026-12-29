@@ -49,6 +49,8 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
     dob_mode: "age" as "age" | "dob",
     date_of_birth: "", age: "",
     payment_method: "cash",
+    recurrence: "",
+    recurrence_count: "4",
   });
   const [branches, setBranches] = useState<Option[]>([]);
   const [doctors, setDoctors] = useState<Option[]>([]);
@@ -61,7 +63,7 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
   const [step, setStep] = useState(1);
   const [branchLoadError, setBranchLoadError] = useState(false);
   const [serviceLoadError, setServiceLoadError] = useState(false);
-  const [bookingResult, setBookingResult] = useState<{ reference: string; token_number: number; starts_at: string } | null>(null);
+  const [bookingResult, setBookingResult] = useState<{ reference: string; token_number: number; starts_at: string; occurrences?: number } | null>(null);
   const [slotDate, setSlotDate] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
   const [availableSlots, setAvailableSlots] = useState<string[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -145,6 +147,8 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
       full_name: "", email: "", phone: "",
       dob_mode: "age" as const, date_of_birth: "", age: "",
       payment_method: "cash",
+      recurrence: "",
+      recurrence_count: "4",
     }));
     resetDirty();
     setStep(1);
@@ -207,9 +211,13 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
       }
       body.appointment_type = form.appointment_type;
       body.payment_method = form.payment_method;
+      if (form.recurrence) {
+        body.recurrence = form.recurrence;
+        body.recurrence_count = Math.min(12, Math.max(2, Number(form.recurrence_count) || 4));
+      }
       if (leadId) body.lead_id = leadId;
 
-      const result = await api<{ reference?: string; token_number?: number; starts_at?: string }>("/api/v1/appointments", {
+      const result = await api<{ reference?: string; token_number?: number; starts_at?: string; occurrences?: number }>("/api/v1/appointments", {
         method: "POST",
         headers: { ...writeHeaders(), "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify(body),
@@ -217,7 +225,7 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
       toast.success(`Appointment ${result?.reference ?? ""} booked.`);
       onCreated?.();
       if (result?.token_number) {
-        setBookingResult({ reference: result.reference ?? "", token_number: result.token_number, starts_at: result.starts_at ?? form.starts_at });
+        setBookingResult({ reference: result.reference ?? "", token_number: result.token_number, starts_at: result.starts_at ?? form.starts_at, occurrences: result.occurrences });
         setStep(6);
       } else {
         onClose();
@@ -374,6 +382,20 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
                   }}
                 />
               </label>
+              <div className="form-grid" style={{ marginTop: 12 }}>
+                <label>
+                  <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>Repeat</span>
+                  <select value={form.recurrence} onChange={(e) => setForm((f) => ({ ...f, recurrence: e.target.value }))}>
+                    <option value="">Does not repeat</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="monthly">Monthly</option>
+                  </select>
+                </label>
+                {form.recurrence && <label>
+                  <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>Occurrences</span>
+                  <input type="number" min={2} max={12} value={form.recurrence_count} onChange={(e) => setForm((f) => ({ ...f, recurrence_count: e.target.value }))} />
+                </label>}
+              </div>
             </>}
           </>;
         })()}
@@ -451,6 +473,7 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
             <div style={{ fontSize: 48, marginBottom: 12 }}>✓</div>
             <h2 style={{ margin: "0 0 8px", fontSize: 20 }}>Appointment Booked</h2>
             <p style={{ color: "var(--muted)", fontSize: 13, margin: 0 }}>Reference: {bookingResult.reference}</p>
+            {(bookingResult.occurrences ?? 1) > 1 && <p style={{ color: "var(--muted)", fontSize: 13, margin: "4px 0 0" }}>{bookingResult.occurrences} recurring appointments booked</p>}
           </div>
           <div id="token-print-area" style={{ background: "var(--paper, #f9f9f6)", padding: 20, borderRadius: 10, border: "2px dashed var(--line, #e5e5e3)", marginBottom: 16 }}>
             {clinicName && <div className="clinic-heading" style={{ textAlign: "center", fontSize: 18, fontWeight: 700, letterSpacing: 0.3, color: "var(--leaf, #274c42)", borderBottom: "1px solid var(--line, #e5e5e3)", paddingBottom: 8, marginBottom: 10 }}>{clinicName}</div>}
@@ -501,6 +524,7 @@ export default function AddAppointmentDrawer({ open, onClose, onCreated, initial
               <div style={{ display: "flex", justifyContent: "space-between" }}><dt style={{ color: "var(--muted)", fontSize: 11 }}>Service</dt><dd style={{ margin: 0 }}>{branchServices.find((s) => s.id === form.service_id)?.name ?? "—"}</dd></div>
               <div style={{ display: "flex", justifyContent: "space-between" }}><dt style={{ color: "var(--muted)", fontSize: 11 }}>Type</dt><dd style={{ margin: 0 }}>{form.appointment_type === "day" ? "☀ Day" : "☽ Evening"}</dd></div>
               <div style={{ display: "flex", justifyContent: "space-between" }}><dt style={{ color: "var(--muted)", fontSize: 11 }}>When</dt><dd style={{ margin: 0 }}>{form.starts_at ? new Date(form.starts_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</dd></div>
+              {form.recurrence && <div style={{ display: "flex", justifyContent: "space-between" }}><dt style={{ color: "var(--muted)", fontSize: 11 }}>Repeat</dt><dd style={{ margin: 0 }}>{form.recurrence === "weekly" ? "Weekly" : "Monthly"} × {Math.min(12, Math.max(2, Number(form.recurrence_count) || 4))}</dd></div>}
               <div style={{ display: "flex", justifyContent: "space-between" }}><dt style={{ color: "var(--muted)", fontSize: 11 }}>Patient</dt><dd style={{ margin: 0 }}>{form.patient_mode === "existing" ? (patients.find((p) => p.id === form.patient_id)?.full_name ?? "—") : form.full_name || "—"}</dd></div>
               <div style={{ display: "flex", justifyContent: "space-between" }}><dt style={{ color: "var(--muted)", fontSize: 11 }}>Payment</dt><dd style={{ margin: 0, textTransform: "capitalize" }}>{form.payment_method}</dd></div>
             </dl>

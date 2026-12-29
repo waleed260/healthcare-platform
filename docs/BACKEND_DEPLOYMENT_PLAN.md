@@ -1,8 +1,11 @@
 # Backend Full Deployment Plan (no card)
 
-Status (2026-12-29): **Steps A and B done; Step C blocked on a host account login** — user asked
-to complete the backend plan/code first and deploy at the end, and **no payment card** may be
-added. Neon staging DB is now at `0112_search_trgm_indexes` (same as code head). User chose to
+Status (2026-12-29): **Steps A and B done; Step C blocked on Render billing/login** — user chose
+**Render only** as the API host (no Railway / HF Spaces) and asked to complete the backend plan/
+code first and deploy at the end. Render showed a "Payment Information Required / Add Card" modal
+($1 temporary authorization) on this account during the Dec 21 attempt; a card must be on file or
+the user must sign in and complete the step. Neon staging DB is at `0112_search_trgm_indexes`;
+code head is `0113_appointment_series` (upgrade runs on first boot via `RUN_MIGRATIONS_ON_START`). User chose to
 deploy as **staging first** (`STORAGE_BACKEND=local`); Supabase storage, Sentry and
 `COOKIE_DOMAIN` stay as production blockers for later. Website tab stays allowlisted to
 the owner account in `WEBSITE_ACCESS_EMAILS` (value only in `.env.deploy.local`). Vercel URL
@@ -24,25 +27,19 @@ the staging origins in `.env.deploy.local`.
 
 No backend code change is pending. The remaining work is account setup + deploy + live checks.
 
-## 2. Why not Render
+## 2. Target host: Render only (user decision)
 
-Render shows **"Payment Information Required / Add Card"** ($1 temporary authorization) on
-Blueprint, manual Web Service, and Postgres — even for the Free plan and even though Render's
-public docs say a card is not needed to start. This account cannot deploy there without a card.
+Render is the only API host for this project; Railway and Hugging Face Spaces are dropped.
+`render.yaml` (Blueprint) and the `RENDER_*.md` audits are ready as-is. The known blocker is
+Render's **"Payment Information Required / Add Card"** modal ($1 temporary authorization) seen
+on Blueprint, manual Web Service, and Postgres during the Dec 21 attempt. Without a card on file
+no Render service can be created on this account.
 
-`render.yaml` and the `RENDER_*.md` audits stay valid. If a card is ever allowed, that path is
-ready as-is. Until then use the no-card path below.
+## 3. Stack
 
-## 3. No-card target
-
-- **Database: Neon Free** — no card, permanent free plan, Postgres 16, pooled + direct URLs.
-- **App host: any Docker host that needs no card.** Recommended first try: **Hugging Face
-  Spaces (Docker, free CPU)** — established provider, sleeps on idle, wakes on the next HTTP
-  request, secrets via Space settings, app port set with `PORT=7860`.
-  - Fallbacks: **Railway Free** (no card, $5 usage credit/month, Dockerfile + root dir
-    `apps/api`) or **blitz.cloud Free** (no card, 512 MB, EU; note: free apps sleep after 30
-    min and only a browser visit wakes them — may not fit API calls from Vercel).
-  - Not usable without card: Render (this account), Koyeb ($29 hold), Fly.io.
+- **Database: Neon Free** — already provisioned (resource `healthcare-db`, Frankfurt).
+- **App host: Render** — Blueprint from `render.yaml` (Docker, root `apps/api`, Free plan,
+  Frankfurt, health check `/health/ready`, `PORT=10000`, `WEB_CONCURRENCY=1`).
 
 The backend is host-agnostic: `Dockerfile` reads `$PORT` (default 8000), runs migrations when
 `RUN_MIGRATIONS_ON_START=true`, and starts the in-process worker when `RUN_WORKER_IN_PROCESS=true`.
@@ -129,32 +126,25 @@ Frontend origin (current Vercel URL): `https://web-eight-flax-pmiw08soee.vercel.
 | `RUN_WORKER_IN_PROCESS` | `true` |
 | `STORAGE_BACKEND` | `local` (staging only — see risks) |
 
-### Step C — deploy the API container (BLOCKED: host login needed)
+### Step C — deploy the API container on Render (BLOCKED: card / login)
 
-No usable host account is logged in on this machine yet. HTTP check: `huggingface.co`
-responds 200 to curl but the Chrome profile got a CloudFront 403 in Playwright; Railway needs a
-GitHub/email login that is not present in the copied Chrome profile; the Vercel account has no
-marketplace hosting product. Remaining action: sign in to Railway (or Hugging Face) in the
-user's Chrome, or provide a host token, then deploy from `main`.
+Remaining action: add a card to the Render account (or sign in and complete the $1 verification),
+then create the Blueprint service from `render.yaml`.
 
-**HF Spaces (recommended no-card):**
-1. Create a new Space → SDK **Docker** → CPU Basic (free).
-2. Space repo needs the Dockerfile at its root. Use `apps/api` as the build context (either
-   push `apps/api` as the Space repo or add a thin root Dockerfile that copies `apps/api`,
-   keeping `scripts/docker-entrypoint.sh` as entrypoint).
-3. Add all variables from Step B in Space Settings → Variables and secrets.
-4. Build/restart; first boot log must show `[entrypoint] applying migrations`,
+1. Render Dashboard → **New → Blueprint** → repo `waleed260/healthcare-platform`, branch `main`
+   (or **New → Web Service** with root `apps/api`, Dockerfile `./Dockerfile`, Free plan, region
+   Frankfurt, health check `/health/ready`).
+2. Enter the secret env vars from Step B (all `sync: false` keys in `render.yaml`: `DATABASE_URL`,
+   `DATABASE_MIGRATION_URL`, `SESSION_HMAC_KEY`, `FIELD_ENCRYPTION_KEYS`, `COOKIE_DOMAIN`,
+   `CSRF_ALLOWED_ORIGINS`, `CORS_ORIGINS`, `PUBLIC_APP_URL`; optional `SENTRY_DSN` and Google keys).
+3. Deploy; first boot log must show `[entrypoint] applying migrations` (to `0113_appointment_series`),
    `connection_pool_warmed`, `embedded_scan_worker_started`.
-
-**Railway fallback:** New Project → Deploy from GitHub → repo
-`waleed260/healthcare-platform`, branch `main`; set Root Directory `apps/api`; Dockerfile build;
-add variables from Step B (leave `PORT` unset so Railway injects it).
 
 ### Step D — live verification (NOT STARTED — needs Step C URL)
 
 1. `curl https://<api-host>/health/live` → 200.
 2. `curl https://<api-host>/health/ready` → 200 `{"status":"ready"}` (proves DB + storage).
-3. Host logs: migrations applied to `0111`, worker started, pool warmed.
+3. Host logs: migrations applied to `0113_appointment_series`, worker started, pool warmed.
 4. Vercel project → Settings → Environment Variables → `API_URL=https://<api-host>` → redeploy.
 5. Login from the Vercel site (desktop) and from a phone/other device with the laptop off.
 6. Create/update one record, reload, confirm it persisted.
@@ -166,8 +156,7 @@ add variables from Step B (leave `PORT` unset so Railway injects it).
   bucket credentials.
 - `APP_ENV=staging` skips strict production secret checks. Real production needs
   `APP_ENV=production`, Supabase storage, Sentry DSN, and HTTPS origins.
-- Free hosts sleep on idle; first request after sleep is slow. HF Spaces wake on any HTTP
-  request; blitz.cloud free only wakes on a browser visit (bad for Vercel proxy calls).
+- Render Free sleeps after 15 minutes idle; the first request after sleep is slow.
 - Multi-process session-revocation tests skip on the default `healthcare` DB; they pass
   (10/10) against a `healthcare_test*` DB. This is a test-environment switch, not a code failure.
-- No card is added at any step. No account was created for this plan yet.
+- Render deployment needs a card on file for the $1 verification step; no service exists yet.

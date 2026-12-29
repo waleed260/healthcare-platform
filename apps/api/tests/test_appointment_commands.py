@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.modules.appointments.schemas import AppointmentRescheduleRequest, AppointmentTransitionRequest, PublicBookingRequest
+from app.modules.appointments.schemas import AppointmentRescheduleRequest, AppointmentTransitionRequest, InternalBookingRequest, PublicBookingRequest
 from app.modules.appointments import routes as appointment_routes
 
 
@@ -20,6 +20,29 @@ def test_transition_contract_requires_version_and_closed_state_set() -> None:
 def test_reschedule_requires_timezone_and_reason_shape() -> None:
     command = AppointmentRescheduleRequest(starts_at=datetime(2026, 10, 1, 9, tzinfo=timezone.utc), expected_version=1, reason="Synthetic schedule change")
     assert command.starts_at.tzinfo is not None
+
+
+def test_recurrence_and_scope_fields_validate() -> None:
+    base = dict(branch_id=uuid4(), service_id=uuid4(), starts_at=datetime(2026, 10, 1, 9, tzinfo=timezone.utc), patient_id=uuid4())
+    assert InternalBookingRequest(**base, recurrence="weekly", recurrence_count=3).recurrence_count == 3
+    with pytest.raises(ValidationError):
+        InternalBookingRequest(**base, recurrence="daily")
+    with pytest.raises(ValidationError):
+        InternalBookingRequest(**base, recurrence="weekly", recurrence_count=1)
+    assert AppointmentTransitionRequest(to_status="cancelled", expected_version=1, scope="series").scope == "series"
+    with pytest.raises(ValidationError):
+        AppointmentRescheduleRequest(starts_at=datetime(2026, 10, 1, 9, tzinfo=timezone.utc), expected_version=1, reason="x", scope="all")
+
+
+def test_occurrence_starts_keeps_wall_clock_for_weekly_and_month_end_for_monthly() -> None:
+    from zoneinfo import ZoneInfo
+
+    base = datetime(2026, 1, 31, 9, 30, tzinfo=ZoneInfo("Asia/Karachi"))
+    monthly = appointment_routes._occurrence_starts(base.astimezone(timezone.utc), "monthly", 3, "Asia/Karachi")
+    local = [value.astimezone(ZoneInfo("Asia/Karachi")) for value in monthly]
+    assert [(value.month, value.day, value.hour, value.minute) for value in local] == [(2, 28, 9, 30), (3, 31, 9, 30)]
+    weekly = appointment_routes._occurrence_starts(base.astimezone(timezone.utc), "weekly", 3, "Asia/Karachi")
+    assert [value.astimezone(ZoneInfo("Asia/Karachi")).hour for value in weekly] == [9, 9]
 
 
 def test_appointment_authorization_passes_object_branch_scope(monkeypatch) -> None:

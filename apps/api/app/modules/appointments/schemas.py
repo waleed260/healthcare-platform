@@ -51,6 +51,8 @@ class InternalBookingRequest(BaseModel):
     appointment_type: str | None = Field(default=None, max_length=20)
     payment_method: str | None = Field(default=None, max_length=40)
     lead_id: UUID | None = None  # when booking from a lead, links the appointment and advances the lead
+    recurrence: str | None = Field(default=None, pattern="^(weekly|monthly)$")
+    recurrence_count: int = Field(default=4, ge=2, le=12)
 
     @model_validator(mode="after")
     def _require_phone_for_new_patient(self) -> "InternalBookingRequest":
@@ -77,6 +79,7 @@ class AppointmentTransitionRequest(BaseModel):
     expected_version: int = Field(ge=1)
     reason_code: str | None = Field(default=None, max_length=80)
     note: str | None = Field(default=None, max_length=1000)
+    scope: str = Field(default="single", pattern="^(single|series)$")
 
 
 class AppointmentDecisionRequest(BaseModel):
@@ -85,6 +88,7 @@ class AppointmentDecisionRequest(BaseModel):
     expected_version: int = Field(ge=1)
     reason_code: str | None = Field(default=None, max_length=80)
     note: str | None = Field(default=None, max_length=1000)
+    scope: str = Field(default="single", pattern="^(single|series)$")
 
 
 class AppointmentRescheduleRequest(BaseModel):
@@ -93,6 +97,7 @@ class AppointmentRescheduleRequest(BaseModel):
     starts_at: datetime
     expected_version: int = Field(ge=1)
     reason: str = Field(min_length=1, max_length=500)
+    scope: str = Field(default="single", pattern="^(single|series)$")
 
 
 class AppointmentAssignRequest(BaseModel):

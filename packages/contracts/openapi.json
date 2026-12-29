@@ -757,6 +757,12 @@
               }
             ],
             "title": "Reason Code"
+          },
+          "scope": {
+            "default": "single",
+            "pattern": "^(single|series)$",
+            "title": "Scope",
+            "type": "string"
           }
         },
         "required": [
@@ -777,6 +783,12 @@
             "maxLength": 500,
             "minLength": 1,
             "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "default": "single",
+            "pattern": "^(single|series)$",
+            "title": "Scope",
             "type": "string"
           },
           "starts_at": {
@@ -824,6 +836,12 @@
               }
             ],
             "title": "Reason Code"
+          },
+          "scope": {
+            "default": "single",
+            "pattern": "^(single|series)$",
+            "title": "Scope",
+            "type": "string"
           },
           "to_status": {
             "pattern": "^(confirmed|cancelled|arrived|waiting|in_consultation|completed|no_show)$",
@@ -3813,6 +3831,25 @@
               }
             ],
             "title": "Phone"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "pattern": "^(weekly|monthly)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
+          },
+          "recurrence_count": {
+            "default": 4,
+            "maximum": 12.0,
+            "minimum": 2.0,
+            "title": "Recurrence Count",
+            "type": "integer"
           },
           "service_id": {
             "format": "uuid",

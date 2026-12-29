@@ -3,6 +3,9 @@
 export type AdmissionCreateAdmissionTypeValue = "elective" | "emergency" | "transfer" | "observation";
 export type AnnouncementCreateSeverityValue = "info" | "warning" | "critical";
 export type AnnouncementUpdateSeverityValue = "info" | "warning" | "critical";
+export type AppointmentDecisionRequestScopeValue = "single" | "series";
+export type AppointmentRescheduleRequestScopeValue = "single" | "series";
+export type AppointmentTransitionRequestScopeValue = "single" | "series";
 export type AppointmentTransitionRequestToStatusValue = "confirmed" | "cancelled" | "arrived" | "waiting" | "in_consultation" | "completed" | "no_show";
 export type CatalogStatusUpdateStatusValue = "active" | "inactive" | "archived";
 export type ClinicLifecycleUpdateActionValue = "approve" | "suspend" | "reactivate" | "archive" | "restore";
