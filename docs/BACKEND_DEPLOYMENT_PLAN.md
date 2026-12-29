@@ -136,7 +136,7 @@ then create the Blueprint service from `render.yaml`.
    Frankfurt, health check `/health/ready`).
 2. Enter the secret env vars from Step B (all `sync: false` keys in `render.yaml`: `DATABASE_URL`,
    `DATABASE_MIGRATION_URL`, `SESSION_HMAC_KEY`, `FIELD_ENCRYPTION_KEYS`, `COOKIE_DOMAIN`,
-   `CSRF_ALLOWED_ORIGINS`, `CORS_ORIGINS`, `PUBLIC_APP_URL`; optional `SENTRY_DSN` and Google keys).
+   `CSRF_ALLOWED_ORIGINS`, `CORS_ORIGINS`, `PUBLIC_APP_URL`; `SENTRY_DSN` for error tracking and optional Google keys).
 3. Deploy; first boot log must show `[entrypoint] applying migrations` (to `0113_appointment_series`),
    `connection_pool_warmed`, `embedded_scan_worker_started`.
 
@@ -145,7 +145,9 @@ then create the Blueprint service from `render.yaml`.
 1. `curl https://<api-host>/health/live` → 200.
 2. `curl https://<api-host>/health/ready` → 200 `{"status":"ready"}` (proves DB + storage).
 3. Host logs: migrations applied to `0113_appointment_series`, worker started, pool warmed.
-4. Vercel project → Settings → Environment Variables → `API_URL=https://<api-host>` → redeploy.
+4. Vercel project → Settings → Environment Variables → `API_URL=https://<api-host>` and
+   `NEXT_PUBLIC_SENTRY_DSN=<same Sentry DSN>` → redeploy. Optional for readable stack traces:
+   `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`.
 5. Login from the Vercel site (desktop) and from a phone/other device with the laptop off.
 6. Create/update one record, reload, confirm it persisted.
 
@@ -156,6 +158,8 @@ then create the Blueprint service from `render.yaml`.
   bucket credentials.
 - `APP_ENV=staging` skips strict production secret checks. Real production needs
   `APP_ENV=production`, Supabase storage, Sentry DSN, and HTTPS origins.
+- API Sentry is active only when `SENTRY_DSN` is set; web Sentry is active only when
+  `NEXT_PUBLIC_SENTRY_DSN` is set. Without a DSN both stay disabled (no errors sent).
 - Render Free sleeps after 15 minutes idle; the first request after sleep is slow.
 - Multi-process session-revocation tests skip on the default `healthcare` DB; they pass
   (10/10) against a `healthcare_test*` DB. This is a test-environment switch, not a code failure.

@@ -9,6 +9,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.29.0",
     "animejs": "^3.2.2",
     "next": "^16.3.8",
     "react": "19.1.0",

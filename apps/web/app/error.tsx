@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import * as Sentry from "@sentry/nextjs";
 
 // Route-level error boundary. Its most important job: when a new deployment
 // replaces the JS chunks a still-open tab was using, a client-side navigation
@@ -12,6 +13,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
   const isChunkError = error?.name === "ChunkLoadError" || CHUNK_RE.test(error?.message ?? "");
 
   useEffect(() => {
+    if (!isChunkError) Sentry.captureException(error);
     if (!isChunkError) return;
     // Reload at most once per 12s window so a genuinely broken deploy can't loop.
     try {

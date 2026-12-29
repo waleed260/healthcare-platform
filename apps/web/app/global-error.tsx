@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import * as Sentry from "@sentry/nextjs";
 
 // Catches errors thrown in the root layout itself. It replaces <html>/<body>,
 // so it must render them. Same chunk-error auto-reload as the route boundary.
@@ -10,6 +11,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
   const isChunkError = error?.name === "ChunkLoadError" || CHUNK_RE.test(error?.message ?? "");
 
   useEffect(() => {
+    if (!isChunkError) Sentry.captureException(error);
     if (!isChunkError) return;
     try {
       const key = "cf-chunk-reload-at";
